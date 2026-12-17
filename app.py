@@ -11,16 +11,24 @@ from urllib.parse import parse_qsl, urlsplit
 
 import android
 import archive as ar
+import photo_walk
 
 WEB = Path(__file__).parent / "web"
 PREFIX = "/" + secrets.token_urlsafe(24) + "/"
 device_lock = threading.Lock()
+photo_job = photo_walk.Job(device_lock)
 
 
 def action(endpoint, payload):
     if endpoint == "upload":
         return dict(name=ar.store(payload),kind="file")
     data = json.loads(payload)
+    if endpoint=="photo_start":
+        return photo_job.start(data.get("title","").strip(),data["source"],data["key"])
+    if endpoint=="photo_pause":
+        return photo_job.pause()
+    if endpoint=="photo_status":
+        return photo_job.snapshot()
     if endpoint in ("album_sources","album","photo_sources","photos"):
         title=data.get("title","").strip()
         if not title or len(title)>200:
@@ -33,7 +41,7 @@ def action(endpoint, payload):
             raise ValueError("Một cửa sổ khác đang dùng điện thoại.")
         try:
             stream=endpoint in ("photo_sources","photos")
-            pending=ar.pending_streams(title) if stream else ar.pending_albums(title)
+            pending=(photo_walk.pending(title)+ar.pending_streams(title)) if stream else ar.pending_albums(title)
             phone=android.Phone()
             if endpoint=="album":
                 return ar.import_selected_album(title,data["source"],int(data["count"]),data["key"],phone)

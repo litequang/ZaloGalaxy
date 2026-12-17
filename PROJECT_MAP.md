@@ -27,6 +27,7 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | zalo_export.py · move_viewer, collect_confirmed_album, verify_single | Sự kiện uiautomator events có FromIndex/ToIndex của ViewPager; mẫu nhiều ảnh theo số lượng người vận hành xác nhận; kiểm tra hai phía và giữ ảnh trùng byte thành các vị trí riêng | Thứ tự, ranh giới ảnh kề, thử album |
 | zalo_export.py · viewer_info, viewer_position, collect_photo_stream | Lướt về ảnh cũ, lấy từng tệp độc lập, giữ chỉ số trang và nhãn thời gian; phục hồi sau Lưu hoặc chuyển trang; không suy album | Lượt ảnh 1/3/10 từ hội thoại |
 | archive.py · import_photo_stream, pending_streams; POST photo_sources/photos | Lưu mỗi ảnh một bản nháp, message chứa ngày/giờ/người gửi/chú thích/nhãn gốc; text_link_state đánh dấu ảnh chưa có chữ; dùng lại cùng key khi thử lại | Nhập ảnh trước, tin chữ rời sau |
+| photo_walk.py · step, Job; POST photo_start/photo_pause/photo_status | Chạy nền liên tục về ảnh cũ, một tệp và một transaction/mốc; giữ vị trí trước/sau chuyển trang, dừng giữa ảnh; dùng lại mẫu có cùng nguồn/chỉ số/metadata | Phiên ảnh liên tục và phục hồi |
 | archive.py · import_selected_album, pending_albums; POST album_sources/album | Một tin mẫu được nhập có thể thử lại cùng key; bằng chứng và metadata từng ảnh trong JSON images; không thay đổi runs.last | Nhập mẫu nhiều ảnh và nối lượt dở |
 | archive.py · store, save, query | SHA-256, thumbnail, phiên bản khi sửa, tìm kiếm không dấu, 48 mục mỗi trang | Lưu và tra cứu |
 | archive.py · scan, context | Transaction của một màn hình, mốc cuối, ngữ cảnh ba màn hình | Lỗi, nối phiên, chống trùng |
@@ -85,6 +86,15 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - Ảnh thiếu chú thích vẫn được lưu với text_link_state=awaiting-text. images.message giữ metadata gốc để ghép tin chữ về sau; giao diện chi tiết hiện nhãn Zalo, ngày còn thiếu và trạng thái chờ chữ. Chưa có lượt lấy tin chữ riêng hoặc bộ ghép thời gian tự động.
 - 39 unittest đạt, JavaScript syntax và Edge smoke đạt; kiểm thử gồm ảnh không chú thích, không kế thừa nhầm ngày, ảnh cùng byte ở các trang khác nhau, mất USB sau Lưu/sau chuyển trang, bộ đếm không phải giờ gửi, retry giữ key. Rút cáp thật và quét toàn bộ vẫn chưa đạt kiểm chứng.
 - Menu ảnh có mục Xem tin nhắn gốc. Đã xác minh đường về nhóm trên một ảnh; phép thử với ảnh khác chưa xác minh được hội thoại sau chuyển nên dừng, chưa dùng để tự điền ngày.
+
+### Phiên lấy ảnh liên tục
+
+- Chủ máy yêu cầu bật lấy lần lượt đến hết. Thêm nút Lấy liên tục về ảnh cũ và Tạm dừng lấy ảnh; không còn giới hạn 1/3/10 ở chế độ này. Đã bật worker nền trên đúng nhóm được xác minh, từ tin ảnh đã chọn. Đóng tab không hủy worker; phải giữ ứng dụng Python chạy.
+- Mỗi ảnh được gắn vào kho và cập nhật con trỏ cùng một transaction. exports tiền tố photo-walk/ giữ nguồn, vị trí, tổng số trang đang nạp, phase save/advance/moving, metadata và bản ghi từng trang. Không thay schema hay mốc của các phiên quét màn hình cũ. Mất USB sau Lưu dùng lại nhật ký tệp; sau cuộn đối chiếu chỉ số trước/sau. Không gom ảnh chỉ vì cùng hash.
+- Dùng lại tệp/bản ghi thử trước khi nguồn hội thoại, metadata neo, tổng pager và chỉ số khớp. Kiểm tra thực tế ban đầu: worker chạy, đã ghi mốc 4 ảnh gồm 1 mới và 3 dùng lại; không tạo bản ghi mới ở các vị trí thử cũ. Số này là tiến độ tại lần kiểm tra, không phải tổng cuối. Edge kiểm tra ứng dụng thật thấy tiến độ, nút tạm dừng bật và không có lỗi JavaScript; không bấm dừng phiên đang chạy.
+- Tạm dừng chờ ảnh hiện tại được ghi rồi không chuyển ảnh kế. Khi khởi động lại ứng dụng, Đọc điểm bắt đầu liệt kê phiên chưa xong để nối cùng key. Nếu điện thoại đổi khỏi ảnh đang neo hoặc tập trang thay đổi, dừng giữ mốc. Hiện chưa tự tìm lại neo nếu người dùng đã chuyển sang màn hình khác.
+- Tới index 0 của tập ảnh đang nạp sẽ dừng và báo rõ chưa xác nhận hết lịch sử nhóm; không suy tập pager là toàn bộ hơn một năm. Chưa có đường tự nối sang các đoạn Zalo chưa nạp. Ảnh hết hạn/không có giờ hoặc cuộc gọi làm worker dừng giữ tiến độ, không tự bỏ qua ảnh.
+- Kiểm tra: 46 unittest, JavaScript syntax và Edge smoke đạt. Thêm kiểm thử pause worker đang lấy một ảnh, khóa thiết bị, ghi lỗi sau Lưu, mất USB sau chuyển trang, ảnh trùng byte ở vị trí khác, nhảy trang thủ công cùng metadata, tái dùng mẫu và ranh giới tập đang nạp; Edge kiểm tra bắt đầu, khóa điều khiển và tạm dừng. Thử mất cáp vật lý vẫn chưa thực hiện có kiểm soát.
 
 ## Nhật ký Windows · 17/12/2026
 

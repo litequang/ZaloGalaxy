@@ -99,6 +99,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     finally:
         app.action = original_action
     photo_attempts=[]
+    walk_status=dict(key=None,running=False,stopping=False,error="",count=0,new=0,reused=0,missing_day=0,boundary=False)
     def photo_action(endpoint,payload):
         if endpoint=="photo_sources":
             return dict(sources=[source],pending=[])
@@ -107,6 +108,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             if len(photo_attempts)==1:
                 raise ValueError("USB photo synthetic")
             return dict(ids=[1001,1002,1003],count=3,reused=False,loaded_boundary=True)
+        if endpoint=="photo_start":
+            walk_status.update(key=json.loads(payload)["key"],running=True,count=1,new=1)
+            return dict(walk_status)
+        if endpoint=="photo_status":
+            return dict(walk_status)
+        if endpoint=="photo_pause":
+            walk_status.update(running=False)
+            return dict(walk_status)
         return original_action(endpoint,payload)
     app.action=photo_action
     try:
@@ -120,6 +129,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         assert "3 ảnh riêng biệt" in page.inner_text("#photoStatus")
         assert "chưa xác nhận hết lịch sử" in page.inner_text("#photoStatus")
         assert photo_attempts[0]["key"]==photo_attempts[1]["key"]
+        page.click("#photoAll")
+        page.wait_for_selector("#photoPause:enabled")
+        assert page.is_disabled("#go")
+        assert "Đã ghi mốc 1 ảnh" in page.inner_text("#photoStatus")
+        page.click("#photoPause")
+        page.wait_for_selector("#photoAll:enabled")
+        assert "Đã tạm dừng" in page.inner_text("#photoStatus")
     finally:
         app.action=original_action
     page.click("#closeScan")

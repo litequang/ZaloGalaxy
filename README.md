@@ -6,7 +6,9 @@
 
 **Lấy ảnh trước, ghép tin chữ sau:** mở đúng hội thoại trên điện thoại, vào **Quét từ Android → Lấy ảnh + thời gian + chú thích → Đọc điểm bắt đầu**, chọn tin ảnh rồi lấy lượt 1/3/10 ảnh. Ứng dụng mở từ hội thoại và lướt về ảnh cũ, lưu riêng từng tệp cùng giờ, người gửi và chú thích nếu có; không cần đếm album. Ảnh không có chữ vẫn được lưu để ghép tin rời sau. Nhãn thời gian Zalo được giữ nguyên và hiện trong chi tiết; nếu chỉ có thứ trong tuần thì ngày đầy đủ để trống. Khi lỗi, bấm lại cùng lượt hoặc đọc danh sách lượt dở để tiếp tục. Không thay đổi mốc quét màn hình cũ.
 
-Đã thử trên điện thoại thật 3 tệp liên tiếp, giữ giờ và chú thích; thử lại cùng lượt không tạo thêm bản ghi. Hiện mỗi lượt có giới hạn và chờ lưu xong trước khi dừng. Chưa có nút quét hết cả năm hoặc chức năng lấy riêng/ghép tự động tin chữ rời.
+Đã thử trên điện thoại thật 3 tệp liên tiếp, giữ giờ và chú thích; thử lại cùng lượt không tạo thêm bản ghi.
+
+**Lấy liên tục:** sau khi đọc/chọn điểm bắt đầu, bấm **Lấy liên tục về ảnh cũ**. Ứng dụng chạy nền, ghi mốc sau mỗi ảnh và cập nhật bộ đếm. **Tạm dừng lấy ảnh** chờ ảnh hiện tại xong rồi dừng. Đóng tab vẫn chạy; giữ ứng dụng Python và cáp USB. Sau lỗi hoặc khởi động lại, đọc điểm bắt đầu rồi chọn phiên dở để nối cùng mã. Giữ điện thoại tại ảnh đang neo. Đến đầu tập ảnh Zalo đang nạp sẽ dừng và báo rõ; chưa tự nối mọi đoạn chưa nạp, chưa xác nhận lấy hết cả năm. Tin chữ gửi rời chưa có chức năng lấy riêng/ghép tự động.
 
 Đã thử thành công một mẫu 2 ảnh: lấy đủ hai tệp, giữ thứ tự, ngày giờ và tin nhắn liên quan. Với tin nhiều ảnh, mở **Quét từ Android → Thử lấy một tin nhiều ảnh → Đọc tin ảnh đang thấy**, chọn tin và xác nhận số ảnh rồi lấy. Ứng dụng đọc chỉ số trang thật qua sự kiện Android; số trang của cả thư viện không phải số ảnh trong album. Mẫu đang lấy dở có thể tiếp tục cùng lượt, không thay đổi mốc quét lịch sử. Nếu nhập sai số lượng khi chưa ghi lệnh, có thể sửa số ảnh và thử lại cùng mẫu; tệp đã lấy được giữ.
 

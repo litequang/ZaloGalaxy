@@ -157,7 +157,7 @@ $('device').onclick = async () => {
 };
 let albumChoices = [];
 const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo',
-  'photoInspect','photoSource','photoCount','photoGo'];
+  'photoInspect','photoSource','photoCount','photoGo','photoAll'];
 function albumTitle() {
   return runs.find(r=>String(r.id)===$('run').value)?.title || $('group').value.trim();
 }
@@ -173,6 +173,8 @@ $('photoInspect').onclick = async () => {
     photoChoices.forEach((item,i)=>$('photoSource').add(new Option(
       (item.pending?'Tiếp tục lượt dở · ':'')+item.source.text.replace(/\s+/g,' ').slice(0,100),String(i))));
     $('photoGo').disabled = !photoChoices.length;
+    $('photoAll').disabled = !photoChoices.length;
+    if (photoChoices[0]?.mode==='walk') $('photoGo').disabled = true;
     if (photoChoices[0]?.count) $('photoCount').value = String(photoChoices[0].count);
     $('photoStatus').textContent = data.pending.length?'Chọn lượt dở để lấy tiếp cùng mã, tránh lưu lại tệp.':
       photoChoices.length?'Chọn điểm bắt đầu. Mỗi ảnh sẽ được lưu riêng cùng chú thích và nhãn thời gian.':'Chưa thấy tin ảnh trong đúng hội thoại.';
@@ -181,8 +183,56 @@ $('photoInspect').onclick = async () => {
 };
 $('photoSource').onchange = () => {
   const item = photoChoices[Number($('photoSource').value)];
+  $('photoGo').disabled = item?.mode==='walk';
   if (item?.count) $('photoCount').value = String(item.count);
 };
+let photoPolling = false;
+let photoLastCount = -1;
+async function photoProgress() {
+  if (photoPolling) return;
+  photoPolling = true;
+  try {
+    const status = await api('photo_status',{});
+    if (!status.key) return;
+    $('photoPause').disabled = !status.running || status.stopping;
+    if (status.running) {
+      running = true;
+      scanControls.forEach(id=>$(id).disabled=true);
+      $('pause').disabled = true;
+    } else if (photoWasRunning) {
+      running = false;
+      scanControls.forEach(id=>$(id).disabled=false);
+      refreshRun();
+      await load();
+    }
+    if (status.running && status.count!==photoLastCount) await load();
+    photoLastCount = status.count;
+    photoWasRunning = status.running;
+    $('photoStatus').textContent = (status.running?(status.stopping?'Đang chờ ảnh hiện tại xong. ':'Đang lấy ảnh liên tục. '):
+      status.error?'Đã dừng do lỗi. ':status.boundary?'Đã tới đầu danh sách đang nạp. ':'Đã tạm dừng. ')+
+      'Đã ghi mốc '+status.count+' ảnh · mới '+status.new+' · dùng lại '+status.reused+
+      ' · chưa rõ ngày đầy đủ '+status.missing_day+'. '+(status.error || '')+
+      (status.boundary?' Chưa xác nhận đã hết lịch sử nhóm.':'');
+  } catch(e) { $('photoStatus').textContent = e.message; }
+  finally { photoPolling = false; }
+}
+let photoWasRunning = false;
+$('photoAll').onclick = async () => {
+  if (running) return;
+  const item = photoChoices[Number($('photoSource').value)];
+  if (!item) return;
+  item.walkKey ||= item.mode==='walk'?item.key:crypto.randomUUID();
+  try {
+    await api('photo_start',{title:albumTitle(),source:item.source,key:item.walkKey});
+    await photoProgress();
+  } catch(e) { $('photoStatus').textContent = e.message; }
+};
+$('photoPause').onclick = async () => {
+  try { await api('photo_pause',{}); await photoProgress(); }
+  catch(e) { $('photoStatus').textContent = e.message; }
+};
+setInterval(photoProgress,2500);
+photoProgress();
 $('photoGo').onclick = async () => {
   if (running) return;
   const item = photoChoices[Number($('photoSource').value)];
