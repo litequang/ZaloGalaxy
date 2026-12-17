@@ -1,6 +1,6 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
-**Trạng thái v0.1** · Kho ảnh cục bộ chạy bằng Python + SQLite + trình duyệt. Có kết nối ADB thử nghiệm và mốc phục hồi. Chưa kiểm chứng trên Zalo Android thật. Không coi bản nháp là lệnh đã xác nhận.
+**Trạng thái v0.2 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB. Nút quét không dùng ảnh chụp thay tệp ảnh. Album và phục hồi thực địa còn cần kiểm chứng; chưa quét cả năm. Không coi bản nháp là lệnh đã xác nhận.
 
 Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm vụ máy Windows](docs/CODEX_PC.md). Chỉ có một repo nguồn. Máy Windows giữ dữ liệu riêng.
 
@@ -20,17 +20,23 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | android.py · Phone, parse | ADB, xác minh đúng tiêu đề nhóm và ô chat, lọc node, chụp và cuộn | Khác biệt phiên bản Android hoặc Zalo |
 | android.py · propose | Gom ImageView cùng hàng và tìm chữ lân cận | Chú thích, album, ngày giờ |
 | android.py · alignment | So ảnh xám trong vùng hội thoại, thử dịch dọc về tin cũ | Khôi phục sau cuộn |
+| zalo_export.py | Trình xem Zalo đã khảo sát: photo_origin_view, view_hd_image, menu_photo_download, home; MediaStore theo cửa sổ 122 giây, kiểm tra thư mục và owner Zalo, nhật ký trước khi Lưu | Lấy tệp thật, ngày/giờ/chú thích, phục hồi sau Lưu |
 | archive.py · store, save, query | SHA-256, thumbnail, phiên bản khi sửa, tìm kiếm không dấu, 48 mục mỗi trang | Lưu và tra cứu |
 | archive.py · scan, context | Transaction của một màn hình, mốc cuối, ngữ cảnh ba màn hình | Lỗi, nối phiên, chống trùng |
+| archive.py · setup, observations, exports | Schema 2, sao lưu SQLite trước nâng cấp, bằng chứng cùng ảnh ở nhiều mốc, nhật ký tệp ngoài transaction của mốc | Tương thích kho cũ và lấy lại tệp sau ngắt USB |
 | web/index.html, style.css, app.js | Bộ lọc, thư viện, trình xem và sửa, vòng quét từng bước | UX |
 | tests/test_archive.py, test_http.py | Kiểm thử tổng hợp, ngắt kết nối, ghi lỗi, HTTP | Hồi quy |
+| tests/test_scanner.py | Fixture giả lập Zalo/MediaStore, tệp HD, tin trước/sau, album nhiều hàng, ảnh trùng ở vị trí khác, mép bị cắt, nâng cấp kho và mất USB sau Lưu | Hồi quy bộ quét và lấy tệp |
 | tests/browser_smoke.py, .github/workflows/check.yml | Playwright + Edge trên Windows, không dùng điện thoại | Kiểm thử giao diện |
 
 ## Luồng và hợp đồng dữ liệu
 
 - GET list nhận start, end (YYYY-MM-DD), q, run, draft, skip. Các ngày thiếu được lưu bằng chuỗi rỗng. Lọc theo ngày không trả về ngày chưa biết. GET context?frame=N trả mốc được chọn cùng hai mốc kề trong chính phiên đó.
 - POST upload nhận byte tệp do người dùng chọn, trả name và kind=file. POST save nhận day, at (HH:MM), sender, note, images, draft. Khi sửa phải gửi id và version để chống ghi đè. Nguồn ảnh gồm file do người dùng chọn, crop cắt từ màn hình hoặc screen chụp hội thoại.
-- POST run tạo runs(id,title,last,created). POST step lấy đúng một màn hình. Trình duyệt gọi nối tiếp trong lượt có giới hạn. Tạm dừng chặn bước kế, không hủy transaction đang chạy.
+- POST run tạo runs(id,title,last,created). POST device kiểm tra USB và đúng tên nhóm nếu đã nhập, không trả serial. POST step lấy tệp thật từ các tin ảnh trong đúng một màn hình. Trình duyệt chỉ cho thử 1 hoặc 3 màn hình. Tạm dừng chặn bước kế, không hủy transaction đang chạy.
+- Trên bản Zalo đã khảo sát, tin ảnh là ViewGroup gộp có nhãn [Hình ảnh]. Chú thích được đối chiếu sau chuẩn hóa khoảng trắng với tv_caption; người gửi và giờ lấy từ action_bar_title/action_bar_subtitle. Ngày chỉ nhận năm đầy đủ từ nhãn thời gian hoặc ngày tương đối Hôm nay/Hôm qua đối chiếu lịch của chính điện thoại; không suy năm cho ngày ngắn hoặc suy ngày từ thứ trong tuần. Không lấy hạn giao hàng trong chú thích làm ngày gửi.
+- images kind=file có thể có source=zalo-save, width, height, bytes, sha256 và quality=hd-requested/zalo-available. Đây là tệp Zalo cho phép lưu, chưa khẳng định ảnh gốc người gửi. Ảnh màn hình vẫn giữ cục bộ làm mốc và bằng chứng.
+- observations(frame,ordinal,order_id,payload) giữ vùng ảnh, tin trước/sau/cùng ô và nguồn ở từng mốc. Chống trùng cần vị trí dịch chuyển, cạnh còn nhìn thấy, nhãn/giờ và pixel khớp trong vùng chồng lấp; không gom lệnh chỉ vì cùng hash ảnh. exports(key,payload) giữ ý định trước nút Lưu, URI vừa tạo và kết quả tệp trước transaction của mốc. Nếu có nhiều tệp mới hoặc không xác minh owner/thư mục Zalo thì dừng. Tệp chờ hoàn tất mốc được giữ và đếm riêng.
 - frames(id,run,photo,nodes) là nguồn ảnh và node theo thứ tự giao diện, không phải toàn bộ DB của Zalo. orders(frame,day,at,sender,note,images,draft,terms,version) là bản ghi có thể chỉnh. Không sửa nguồn theo bản ghi. Chỉ mục ngày phục vụ lọc, terms được tìm bằng instr sau khi bỏ dấu.
 - media và thumb lưu theo SHA-256. Ghi tệp tạm và đổi tên trước khi commit SQLite. Có thể còn tệp rời nếu ứng dụng bị ngắt khi ghi. Không tự xóa tệp. Mốc last, khung hình và bản nháp cùng transaction. Thao tác trên điện thoại nằm ngoài transaction.
 
@@ -43,12 +49,12 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | Đã cuộn trước lúc mất cáp | Ghi màn hình đang thấy nếu khớp phần chồng lấp, không cuộn thêm |
 | Mất kết nối, nhóm lạ, sai hướng, hết lịch sử, không khớp hoặc lỗi ghi | Dừng, giữ last. Người dùng chọn lại phiên và đối chiếu ảnh mốc |
 
-Giới hạn hiện tại là so hình gần đúng, có thể sai với mẫu lặp lại, đổi tỷ lệ hoặc ảnh đang tải. Chống trùng chính xác cùng ảnh màn hình trong một phiên. Nhiều khung nhìn khác nhau vẫn có thể tạo bản nháp trùng. Phiên không tự tìm lại một ngày sau khi Zalo nhảy xa. Chỉ chạy một phiên bản ứng dụng với một điện thoại tại một thời điểm.
+Giới hạn hiện tại là so hình gần đúng, có thể sai với mẫu lặp lại, đổi tỷ lệ hoặc ảnh đang tải. Đã thêm đối chiếu cùng lần xuất hiện qua hai mốc, nhưng vẫn có thể tạo bản nháp trùng khi không đủ chứng cứ. Ảnh chỉ hiện phần tiêu đề/chú thích ở mép có thể không mở được bằng node gộp; công cụ dừng và giữ mốc. Album nhiều hàng chỉ được kiểm thử đề xuất bằng fixture, chưa xác minh đường lấy từng tệp trên album thật. Gặp nhãn album nhận biết được thì dừng; chưa được coi lịch sử đã đầy đủ. Phiên không tự tìm lại một ngày sau khi Zalo nhảy xa. Chỉ chạy một phiên bản ứng dụng với một điện thoại tại một thời điểm.
 
 ## Hàng đợi công việc
 
-- **P0 · Codex PC** Kiểm thử một màn hình thật, hiệu chỉnh bộ nhận diện tên nhóm, ô chat, ngày giờ, loại ảnh và album trên thiết bị. Dùng dữ liệu giả lập cho kiểm thử repo.
-- **P0 · Chất lượng ảnh** Kiểm chứng thao tác lưu ảnh từ giao diện Zalo và gắn đúng tệp người dùng đã lưu với đúng ảnh nguồn. Phải có đối chiếu thực tế trước khi tự động hóa. Không ghi đè ảnh chụp, không gọi ảnh thu nhỏ là ảnh gốc.
+- **P0 · Codex PC** Một màn hình/tệp thật đã thử. Cần hoàn tất 3 màn hình liền mạch, ngày đầy đủ và album trên thiết bị; tiếp tục dùng dữ liệu giả lập cho kiểm thử repo.
+- **P0 · Chất lượng ảnh** Đã xác minh nút HD/Lưu và tệp từ MediaStore. Cần thử ảnh lớn/ảnh hết hạn và album đủ từng ảnh, đo chất lượng so với tệp người gửi nếu có. Không gọi tệp Zalo lưu được là ảnh gốc nếu chưa đối chiếu.
 - **P1 · Độ đầy đủ** Theo dõi mốc ngày qua nhiều màn hình và tin chồng lấp, thử hai người gửi xen kẽ, qua nửa đêm và cùng mẫu nhiều lần. Thêm cách ghép/tách bản nháp, đánh dấu trùng có hoàn tác.
 - **P1 · Phục hồi thực địa** Thử rút cáp và khởi động lại, so thứ tự với lượt quét liền mạch. Đo thiếu, trùng và tỷ lệ ghép sai trên một ngày thật trước khi nâng giới hạn.
 - **P2** Sau khi dữ liệu ổn định mới cân nhắc đóng gói .exe và tối ưu kho lớn. Không ghi dữ liệu thật vào bộ cài.
@@ -60,3 +66,7 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - Giai đoạn 1: clone kho vào máy Windows, đọc đủ bốn tài liệu, fetch và xác nhận nhánh main sạch. Tạo `.venv` bằng Python 3.14, cài Pillow và Playwright; Node.js 22 và Edge hoạt động. Cài Platform-Tools chính thức trong thư mục được Git bỏ qua.
 - Chạy ứng dụng trên 127.0.0.1, dữ liệu ở `%LOCALAPPDATA%\ZaloGalaxy` ngoài repo. Kiểm thử nền: 9 unittest đạt, `node --check web/app.js` đạt, Edge browser smoke đạt.
 - ADB chưa thấy thiết bị tại thời điểm kiểm tra. Chưa đọc hội thoại, chưa lấy ảnh thật, chưa kiểm chứng lưu ảnh Zalo hay rút cáp thực tế. Tiếp theo: cải thiện giữ ngữ cảnh/album và chống trùng bằng fixture giả lập, sau đó thử 1 rồi 3 màn hình khi điện thoại sẵn sàng. Chưa cho phép suy diễn đã đủ điều kiện quét cả năm.
+- Giai đoạn 2: ADB đã kết nối, xác minh đúng tiêu đề và ô chat; chỉ giữ tên nhóm/nodes/tệp ở kho riêng trên Windows. Khảo sát thực tế xác nhận nhãn tin ảnh gộp, trình xem, nút HD và Lưu; lấy tệp mới qua MediaStore, xác minh owner com.zing.zalo và thư mục Zalo. Một mốc thử đã ghi 2 tệp ảnh thật, kèm người gửi/giờ/chú thích; 1 mục chưa rõ ngày, không mục nào thiếu giờ. Bản xem trước của phiên thử cũ được giữ nguyên.
+- Đã gặp sai khác khoảng trắng trong chú thích, ảnh bị cắt ở mép, vị trí lệch mốc và thời điểm ADB mất/hiện lại thiết bị. Các bước không xác minh được đều dừng, không đổi mốc; tệp đã lấy được giữ trong nhật ký. Chưa hoàn tất lượt 3 màn hình hoặc phép so sánh rút cáp có kiểm soát; chưa đo đầy đủ/sai/trùng trên một ngày thật.
+- Bước tiếp theo: ổn định vị trí mốc để chạy tiếp 3 màn hình; thử một album nhiều ảnh do chủ máy mở, xác minh chỉ số/thứ tự và cách chọn từng ảnh, rồi mới bổ sung tự động xuất album. Cần xác minh ngày đầy đủ cho UI chỉ hiện thứ, đo trùng/thiếu thực tế và thử rút cáp cả trước/sau Lưu. Chưa mở quét hơn một năm.
+- Kiểm tra giai đoạn 2: 23 unittest giả lập đạt, node --check web/app.js đạt, Edge browser smoke đạt (gồm Tạm dừng trong bước đang chạy, không gửi bước thứ hai). Đã bổ sung kiểm thử URI mới mơ hồ, tệp không thuộc Zalo, phục hồi viewer sau mất USB, ngày hẹn trong chú thích, mép ảnh bị cắt và sao lưu/nâng cấp kho cũ. Lượt thực tế 3 màn hình chưa đạt vì lệch vị trí hoặc cây UI tạm thời không đọc được; không ghi tăng mốc trong các lần dừng này.

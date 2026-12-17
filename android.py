@@ -18,6 +18,20 @@ CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 DATE = re.compile(r"\b(\d{1,2}/\d{1,2}/\d{4})\b")
 
 
+def message_day(text):
+    marker = re.search(r"^\[Hình ảnh\]",text,re.M|re.I)
+    prefix = text[:marker.start()] if marker else ""
+    days = set()
+    for line in prefix.splitlines():
+        if re.fullmatch(r"(?:(?:[01]\d|2[0-3]):[0-5]\d\s+)?\d{1,2}/\d{1,2}/\d{4}",line.strip()):
+            match = DATE.search(line)
+            try:
+                days.add(datetime.strptime(match[1],"%d/%m/%Y").date().isoformat())
+            except ValueError:
+                pass
+    return next(iter(days)) if len(days)==1 else ""
+
+
 def parse(raw, title):
     start = raw.find(b"<hierarchy")
     end = raw.rfind(b"</hierarchy>")
@@ -25,13 +39,20 @@ def parse(raw, title):
         raise ValueError("Android chưa trả về giao diện. Mở khóa và giữ yên màn hình.")
     root = ElementTree.fromstring(raw[start:end + len(b"</hierarchy>")])
     nodes = []
-    for n in root.iter("node"):
+    def visit(n, path=(), message=""):
         m = BOUNDS.fullmatch(n.get("bounds", ""))
+        rid = n.get("resource-id", "").split("/")[-1]
+        # An explicit bubble is a boundary; never group the conversation list.
+        if re.fullmatch(r"(?:message|msg|chat)_(?:bubble|item|content)|album_(?:bubble|content|item)", rid, re.I):
+            message = ".".join(map(str, path))
         if m and n.get("package") == PACKAGE:
             nodes.append(dict(box=list(map(int, m.groups())),
                               text=(n.get("text") or n.get("content-desc") or "").strip(),
-                              rid=n.get("resource-id", "").split("/")[-1],
+                              rid=rid, message=message,
                               kind=n.get("class", "").split(".")[-1]))
+        for i, child in enumerate(n):
+            visit(child, (*path, i), message)
+    visit(root)
     if not nodes:
         raise ValueError("Không thấy Zalo đang mở.")
     w = max(n["box"][2] for n in nodes)
@@ -46,26 +67,37 @@ def parse(raw, title):
                    for n in nodes)
     if not header or not composer:
         raise ValueError("Không xác minh được tiêu đề nhóm và ô nhắn tin. Kiểm tra tên, đóng bàn phím và mở đúng hội thoại.")
-    visible = [n for n in nodes if n["box"][1] >= max(header["box"][3], .085*h)
-               and n["box"][3] <= .91*h and n["kind"] != "EditText"]
+    chat = next((n["box"] for n in nodes if n["rid"] == "chatlinelist"), None)
+    top, bottom = (chat[1],chat[3]) if chat else (max(header["box"][3], .085*h), .91*h)
+    visible = [n for n in nodes if n["box"][1] >= top
+               and n["box"][3] <= bottom and n["kind"] != "EditText"]
     return sorted(visible, key=lambda n: (n["box"][1], n["box"][0])), w, h
 
 
 def propose(nodes, w, h):
     """Tentative matches only. Keep all candidates on the source frame."""
+    nodes = sorted(nodes, key=lambda n: (n["box"][1], n["box"][0]))
     albums, lines, dates, clocks, senders = [], [], [], [], []
+    image_nodes = []
     for n in nodes:
         x, y, r, b = n["box"]
         t = n["text"]
         rid = n["rid"].lower()
-        if (r-x > .185*w and b-y > .05*h and b-y < .80*h
+        merged_photo = n["kind"] == "ViewGroup" and re.search(r"^\[Hình ảnh\]", t, re.M | re.I)
+        if (merged_photo or (r-x > .185*w and b-y > .05*h and b-y < .80*h
                 and (n["kind"] in ("ImageView", "PhotoView") or
-                     re.search("photo|thumbnail|image_content|img_content", rid))):
-            if albums and abs(albums[-1][0][1]-y) < h*.025:
-                if not any(x < box[2] and r > box[0] for box in albums[-1]):
-                    albums[-1].append(n["box"])
+                     re.search("photo|thumbnail|image_content|img_content", rid)))):
+            if any(x >= a["box"][0] and y >= a["box"][1] and
+                   r <= a["box"][2] and b <= a["box"][3] for a in image_nodes):
+                continue
+            image_nodes.append(n)
+            if n.get("message") and any(a["message"] == n["message"] for a in albums):
+                next(a for a in albums if a["message"] == n["message"])["boxes"].append(n["box"])
+            elif albums and not n.get("message") and not albums[-1]["message"] and abs(albums[-1]["boxes"][0][1]-y) < h*.025:
+                if not any(x < box[2] and r > box[0] for box in albums[-1]["boxes"]):
+                    albums[-1]["boxes"].append(n["box"])
             else:
-                albums.append([n["box"]])
+                albums.append(dict(boxes=[n["box"]], message=n.get("message", "")))
         elif t:
             date = DATE.search(t)
             if date and (len(t) <= 10 or "date" in rid or "time" in rid):
@@ -79,24 +111,41 @@ def propose(nodes, w, h):
             elif re.search("sender|author|user_name", rid):
                 senders.append((y, t))
             elif len(t) > 3 and t.casefold() not in ("hình ảnh", "tin nhắn", "hôm nay", "hôm qua"):
-                lines.append((y, b, t))
+                lines.append(dict(box=n["box"], text=t, message=n.get("message", "")))
     result = []
-    for i, boxes in enumerate(albums):
+    viewport = next((n["box"] for n in nodes if n["rid"] == "chatlinelist"), [0,int(.155*h),w,int(.91*h)])
+    for i, album in enumerate(albums):
+        boxes = sorted(album["boxes"], key=lambda box: (box[1], box[0]))
         y, b = boxes[0][1], max(a[3] for a in boxes)
-        lo = max(a[3] for a in albums[i-1]) if i else 0
-        hi = albums[i+1][0][1] if i+1 < len(albums) else h
-        nearby = [(max(y-end, top-b, 0), text) for top, end, text in lines
-                  if lo <= top < hi and max(y-end, top-b, 0) <= .115*h]
-        captions = list(dict.fromkeys(t for _, t in sorted(nearby)))
+        lo = max(a[3] for a in albums[i-1]["boxes"]) if i else 0
+        hi = albums[i+1]["boxes"][0][1] if i+1 < len(albums) else h
+        nearby = []
+        for line in lines:
+            top, end = line["box"][1], line["box"][3]
+            same = bool(album["message"] and album["message"] == line["message"])
+            if same or (lo <= top < hi and max(y-end, top-b, 0) <= .115*h):
+                nearby.append(dict(**line, relation="caption" if same else "before" if end <= y else "after" if top >= b else "nearby"))
+        nearby.sort(key=lambda line: (line["box"][1], line["box"][0]))
+        captions = list(dict.fromkeys(line["text"] for line in nearby))
+        explicit = list(dict.fromkeys(line["text"] for line in nearby if line["relation"] == "caption"))
         hours = {t for top, t in clocks if lo <= top < hi and y-.035*h <= top <= b+.07*h}
-        result.append(dict(boxes=boxes, note=captions[0] if len(captions) == 1 else "",
-                           day=next((t for top,t in reversed(dates) if top <= y), ""),
+        source = next((n for n in image_nodes if n["box"] == boxes[0]), None)
+        source_times = {line.strip() for line in (source or {}).get("text","").splitlines()
+                        if CLOCK.fullmatch(line.strip())}
+        if source_times:
+            hours = source_times
+        result.append(dict(boxes=boxes, candidates=nearby, viewport=viewport,
+                           source=source,
+                           uncertain=not bool(explicit) or len(captions) != len(explicit),
+                           note="\n".join(explicit) if explicit else captions[0] if len(captions) == 1 else "",
+                           day=message_day((source or {}).get("text","")) or
+                               next((t for top,t in reversed(dates) if top <= y), ""),
                            at=next(iter(hours)) if len(hours) == 1 else "",
                            sender=next((t for top,t in reversed(senders) if lo <= top <= y), "")))
     return result
 
 
-def alignment(old, new):
+def alignment_details(old, new):
     """Same screen, or evidence that old top is now lower after scrolling back."""
     if old.size != new.size:
         return None
@@ -108,7 +157,7 @@ def alignment(old, new):
     if ImageStat.Stat(a).stddev[0] < 8:
         return None
     if distance(a, b) < 2.2:
-        return "same"
+        return dict(state="same", dy=0)
     scores = []
     for shift in range(12, 158):
         prior = a.crop((0, 0, a.width, a.height-shift))
@@ -120,8 +169,13 @@ def alignment(old, new):
         score, shift = min(scores)
         competitors = [s for s,k in scores if abs(k-shift) > 6]
         if score < 9 and (not competitors or min(competitors) > score + 2):
-            return "older"
+            return dict(state="older", dy=shift*old.height/320)
     return None
+
+
+def alignment(old, new):
+    match = alignment_details(old, new)
+    return match["state"] if match else None
 
 
 class Phone:
@@ -132,8 +186,10 @@ class Phone:
         ] if p.is_file()), None)
         if not self.adb:
             raise ValueError("Thiếu ADB. Đặt platform-tools bên cạnh Start.cmd hoặc thêm vào PATH.")
-        devices = [r.split()[0] for r in self.call("devices").decode().splitlines()
-                   if r.endswith("\tdevice")]
+        rows = [r.split() for r in self.call("devices").decode().splitlines()[1:] if r.strip()]
+        if any(len(r) > 1 and r[1] == "unauthorized" for r in rows):
+            raise ValueError("Điện thoại chưa cấp quyền ADB. Mở khóa và chấp nhận Gỡ lỗi USB trên điện thoại.")
+        devices = [r[0] for r in rows if len(r) > 1 and r[1] == "device"]
         if len(devices) != 1:
             raise ValueError("Cần đúng một thiết bị ADB đã cấp quyền. Kiểm tra USB và màn hình điện thoại.")
         self.serial = devices[0]
@@ -146,11 +202,11 @@ class Phone:
         except (subprocess.SubprocessError, OSError) as exc:
             raise ValueError("ADB mất kết nối hoặc quá thời gian. Kiểm tra cáp và quyền USB.") from exc
 
-    def inspect(self, title):
+    def hierarchy(self):
         if not getattr(self, "_use_local_dump", False):
             raw = self.call("exec-out", "uiautomator", "dump", "/dev/tty")
             if b"</hierarchy>" in raw:
-                return parse(raw, title)
+                return raw
             self._use_local_dump = True
         # Some Android builds have no controlling tty under exec-out. Limit
         # the fallback to our unique file in the shell account's temp area.
@@ -160,7 +216,10 @@ class Phone:
             raw = self.call("exec-out", "cat", path)
         finally:
             self.call("shell", "rm", "-f", path)
-        return parse(raw, title)
+        return raw
+
+    def inspect(self, title):
+        return parse(self.hierarchy(), title)
 
     def capture(self, title):
         before = self.inspect(title)
@@ -172,8 +231,10 @@ class Phone:
         if abs(img.width-w) > .04*w or abs(img.height-h) > .1*h:
             raise ValueError("Kích thước màn hình thay đổi. Chuyển về toàn màn hình dọc.")
         # Remove system bars, group header and composer before persisting.
-        img.paste("white", (0,0,img.width,int(.085*h)))
-        img.paste("white", (0,int(.91*h),img.width,img.height))
+        chat = next((n["box"] for n in nodes if n["rid"] == "chatlinelist"), None)
+        top, bottom = (chat[1],chat[3]) if chat else (int(.155*h), int(.91*h))
+        img.paste("white", (0,0,img.width,int(top)))
+        img.paste("white", (0,int(bottom),img.width,img.height))
         if ImageStat.Stat(img.crop((0,int(.15*h),w,int(.8*h))).convert("L")).stddev[0] < 6:
             raise ValueError("Màn hình trống hoặc bị chặn chụp. Dừng quét.")
         return img, nodes

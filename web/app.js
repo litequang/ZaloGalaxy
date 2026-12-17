@@ -58,6 +58,10 @@ async function load(reset = false) {
   $('total').textContent = data.total+' mục';
   $('sub').textContent = data.drafts ? '· '+data.drafts+' bản nháp trong kho' : '';
   $('badge').textContent = data.drafts;
+  if (data.stats) $('stats').textContent = 'Toàn kho: '+data.stats.files+' ảnh từ tệp · '+
+    data.stats.previews+' ảnh xem trước · '+data.stats.missing_day+' mục thiếu ngày · '+
+    data.stats.missing_time+' mục thiếu giờ'+
+    (data.stats.pending_files?' · '+data.stats.pending_files+' tệp đã lấy đang chờ hoàn tất mốc':'');
   $('empty').hidden = !!rows.length;
   $('emptyTitle').textContent = data.all ? 'Không có mục phù hợp' : 'Thêm lệnh in đầu tiên';
   $('message').textContent = data.all ? 'Thử thay đổi ngày hoặc từ khóa.' :
@@ -139,6 +143,18 @@ $('scan').onclick = $('sessions').onclick = () => {
 $('closeScan').onclick = () => $('panel').hidden = true;
 $('run').onchange = () => { $('detail').textContent = ''; refreshRun(); };
 $('only').onclick = () => resetView(false,$('run').value);
+$('device').onclick = async () => {
+  $('device').disabled = true;
+  $('deviceStatus').textContent = 'Đang kiểm tra…';
+  try {
+    const run = runs.find(r=>String(r.id)===$('run').value);
+    const result = await api('device',{title:run?.title || $('group').value});
+    $('deviceStatus').textContent = result.verified ?
+      'Đúng tiêu đề và ô chat · '+result.images+' vùng ảnh / '+result.groups+' nhóm ảnh đang thấy' :
+      'USB đã kết nối. Nhập tên nhóm để kiểm tra đúng hội thoại.';
+  } catch(e) { $('deviceStatus').textContent = e.message; }
+  finally { $('device').disabled = running; }
+};
 $('pause').onclick = () => {
   stopping = true;
   $('detail').textContent = 'Đang chờ lưu xong màn hình hiện tại…';
@@ -149,7 +165,7 @@ $('go').onclick = async () => {
   stopping = false;
   const count = Number($('limit').value);
   const lock = value => {
-    ['go','run','limit','group','closeScan'].forEach(id=>$(id).disabled=value);
+    ['go','run','limit','group','closeScan','device'].forEach(id=>$(id).disabled=value);
     $('pause').disabled=!value;
   };
   lock(true);
@@ -162,14 +178,17 @@ $('go').onclick = async () => {
       $('run').value = id;
     }
     await resetView(false,id);
-    let done = 0;
+    let done = 0, added = 0, reused = 0;
     while (!stopping && done<count) {
       $('detail').textContent = 'Đang đối chiếu và lấy màn hình '+(done+1)+'/'+count+'…';
-      await api('step',{run:id});
+      const result = await api('step',{run:id});
+      added += result.count;
+      reused += result.reused || 0;
       done++;
       await load();
     }
-    $('detail').textContent = (stopping?'Đã tạm dừng. ':'Đã xong lượt. ')+'Đã thêm '+done+' màn hình. Kiểm tra ngày, giờ và nội dung trước khi xác nhận.';
+    $('detail').textContent = (stopping?'Đã tạm dừng. ':'Đã xong lượt. ')+'Đã thêm '+done+' màn hình, '+
+      added+' bản nháp mới; '+reused+' lần thấy lại ảnh được đối chiếu với mốc trước. Kiểm tra ngày, giờ và nội dung trước khi xác nhận.';
   } catch(e) {
     $('detail').textContent = 'Đã dừng. '+e.message+' Mốc đã lưu vẫn được giữ. Khi nối lại, chọn đúng phiên và bấm Quét tiếp.';
     await load();
@@ -192,6 +211,25 @@ function edit(i=-1) {
   $('context').hidden = true;
   $('feedback').textContent = '';
   $('files').value = '';
+  $('evidence').replaceChildren();
+  const evidence = current.evidence || [];
+  $('evidence').hidden = !evidence.length;
+  if (evidence.length) $('evidence').append(el('strong','','Tin nhắn liên quan · cần đối chiếu'));
+  const labels = {before:'Trước ảnh',after:'Sau ảnh',caption:'Cùng ô ảnh',nearby:'Gần ảnh'};
+  evidence.forEach(source => {
+    $('evidence').append(el('p','','Mốc #'+source.frame+(source.uncertain?' · Chưa chắc cách ghép':'')));
+    (source.candidates || []).forEach(candidate => {
+      const block = el('div');
+      block.append(el('small','',labels[candidate.relation]),el('p','',candidate.text));
+      const use = el('button','','Thêm vào nội dung');
+      use.onclick = () => {
+        $('note').value = [$('note').value,candidate.text].filter(Boolean).join('\n');
+        dirty = true;
+      };
+      block.append(use);
+      $('evidence').append(block);
+    });
+  });
   paint();
   if (!$('viewer').open) $('viewer').showModal();
   document.querySelector('aside').scrollTop=0;
@@ -212,7 +250,10 @@ function paint() {
     $('large').src = $('download').href = 'media/'+im.name;
     $('download').download = im.name;
   }
-  $('quality').textContent = !im?'JPG, PNG, WebP · Tối đa 45 MB mỗi ảnh':im.kind==='file'?'Tệp đã nhập từ máy':'Bản xem trước từ màn hình, không dùng làm file in.';
+  $('quality').textContent = !im?'JPG, PNG, WebP · Tối đa 45 MB mỗi ảnh':im.source==='zalo-save'?
+    'Tệp lưu từ Zalo · '+im.width+' × '+im.height+' px · '+im.bytes.toLocaleString()+' byte'+
+    (im.quality==='hd-requested'?' · Đã yêu cầu HD':''):
+    im.kind==='file'?'Tệp đã nhập từ máy':'Bản xem trước từ màn hình, không dùng làm file in.';
   $('idx').textContent = (im?index+1:0)+' / '+current.images.length;
   $('left').disabled = index===0 && pos<=0;
   $('right').disabled = index>=current.images.length-1 && (pos<0 || pos>=rows.length-1);

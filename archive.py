@@ -5,12 +5,13 @@ import re
 import sqlite3
 import tempfile
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from datetime import date
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageChops, ImageStat
 
 import android
 
@@ -39,6 +40,16 @@ def connect():
 
 def setup():
     with connect() as db:
+        version = db.execute("pragma user_version").fetchone()[0]
+        if version > 2:
+            raise ValueError("Kho dùng phiên bản mới hơn. Mở bằng bản ZaloGalaxy mới nhất.")
+        existing = db.execute("select 1 from sqlite_master where name='orders'").fetchone()
+        if existing and version < 2:
+            # sqlite backup includes committed WAL data and leaves the old archive intact.
+            folder = ROOT / "backups"
+            folder.mkdir(exist_ok=True)
+            with closing(sqlite3.connect(folder / ("schema-1-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".sqlite"))) as backup:
+                db.backup(backup)
         db.executescript("""
         create table if not exists runs(
          id integer primary key, title text not null, last integer,
@@ -52,6 +63,13 @@ def setup():
          version integer default 1);
         create index if not exists days on orders(day desc,at desc,id desc);
         create index if not exists sources on orders(frame);
+        create table if not exists observations(
+         id integer primary key, frame integer not null references frames,
+         ordinal integer not null, order_id integer not null references orders,
+         payload text not null, unique(frame,ordinal));
+        create index if not exists observation_orders on observations(order_id);
+        create table if not exists exports(key text primary key, payload text not null);
+        pragma user_version=2;
         """)
 
 
@@ -129,7 +147,62 @@ def recent(db):
             from runs left join frames on frames.id=runs.last order by runs.id desc""")]
 
 
-def scan(run, phone):
+def match_observation(previous, guess, dy, old, current, used):
+    """Match the same on-screen occurrence, never deduplicate orders by file hash."""
+    boxes = guess["boxes"]
+    if not boxes:
+        return None
+    tolerance = max(4, current.height * .009)
+    matches = []
+    for item in previous:
+        if item["order_id"] in used:
+            continue
+        evidence = json.loads(item["payload"])
+        source = evidence.get("boxes", [])
+        if len(source) != len(boxes):
+            continue
+        def signature(g):
+            text = (g.get("source") or {}).get("text","")
+            labels = [re.sub(r"\s+"," ",line).strip() for line in text.splitlines()
+                      if re.match(r"^\[Hình ảnh\]",line,re.I)]
+            clocks = [line.strip() for line in text.splitlines() if android.CLOCK.fullmatch(line.strip())]
+            return labels,clocks
+        if signature(evidence) != signature(guess):
+            continue
+        old_area = evidence.get("viewport",[0,int(.155*old.height),old.width,int(.91*old.height)])
+        new_area = guess.get("viewport",[0,int(.155*current.height),current.width,int(.91*current.height)])
+        good = True
+        for before, after in zip(source, boxes):
+            projected = [before[0], before[1]+dy, before[2], before[3]+dy]
+            # Clipped bubbles can grow after a scroll. Require a shared visible
+            # edge, the same message label/time and matching pixels in overlap.
+            anchors = []
+            if before[1] > old_area[1]+tolerance and after[1] > new_area[1]+tolerance:
+                anchors.append(abs(projected[1]-after[1]) <= tolerance)
+            if before[3] < old_area[3]-tolerance and after[3] < new_area[3]-tolerance:
+                anchors.append(abs(projected[3]-after[3]) <= tolerance)
+            if (not anchors or not all(anchors) or
+                    max(abs(projected[k]-after[k]) for k in (0,2)) > tolerance):
+                good = False
+                break
+            left,right = max(projected[0],after[0]),min(projected[2],after[2])
+            top = max(projected[1],after[1],old_area[1]+.07*old.height+dy,new_area[1]+.07*current.height)
+            bottom = min(projected[3],after[3],old_area[3]+dy,new_area[3])
+            if bottom-top < .10*current.height or right <= left:
+                good = False
+                break
+            a = old.crop((left,top-dy,right,bottom-dy)).convert("RGB").resize((80,80))
+            b = current.crop((left,top,right,bottom)).convert("RGB").resize((80,80))
+            if (max(ImageStat.Stat(a).stddev) < 12 or
+                    sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3 > 4.5):
+                good = False
+                break
+        if good:
+            matches.append(item["order_id"])
+    return matches[0] if len(matches) == 1 else None
+
+
+def scan(run, phone, files=False):
     with connect() as db:
         row = db.execute("""select title,last,photo from runs left join frames
                          on runs.last=frames.id where runs.id=?""",(run,)).fetchone()
@@ -139,20 +212,57 @@ def scan(run, phone):
         locked = db.execute("select title from runs where last is not null limit 1").fetchone()
         if locked and locked[0] != title:
             raise ValueError("Phiên này không thuộc nhóm đã lưu.")
+        previous = [dict(r) for r in db.execute(
+            "select order_id,payload from observations where frame=? order by ordinal", (last,))]
+    if files:
+        import zalo_export
+        zalo_export.restore(phone,title,run,last)
     im, nodes = phone.capture(title)
+    match, old = None, None
     if prior:
-        with Image.open(media_path(prior)) as old:
-            state = android.alignment(old, im)
-            if state == "same":
-                phone.scroll(title, im.size)
-                im, nodes = phone.capture(title)
-                state = android.alignment(old, im)
-            if state != "older":
-                raise ValueError("Chưa khớp mốc hoặc đã tới đầu nhóm. Tìm lại màn hình mốc rồi bấm Quét tiếp.")
+        with Image.open(media_path(prior)) as source:
+            old = source.convert("RGB")
+        match = android.alignment_details(old, im)
+        if match and match["state"] == "same":
+            phone.scroll(title, im.size)
+            im, nodes = phone.capture(title)
+            match = android.alignment_details(old, im)
+        if not match or match["state"] != "older":
+            raise ValueError("Chưa khớp mốc hoặc đã tới đầu nhóm. Tìm lại màn hình mốc rồi bấm Quét tiếp.")
     photo = store(im)
     guesses = android.propose(nodes,*im.size)
-    if not guesses:
+    if not guesses and not files:
         guesses = [dict(boxes=[],note="")]
+    # Save phone files before the frame transaction; the export journal makes
+    # completed saves reusable if USB/disk fails before the checkpoint commits.
+    prepared, matched = {}, {}
+    if files:
+        import zalo_export
+        if any(re.search(r"^\[(?:album|bộ ảnh|\d+\s+(?:hình\s+)?ảnh)\]",n["text"],re.I|re.M)
+               or len(zalo_export.IMAGE_LABEL.findall(n["text"])) > 1 for n in nodes):
+            raise ValueError("Album nhiều ảnh này cần xác minh cách chọn từng ảnh trên Zalo. Giữ mốc, không lấy một ảnh rồi coi là đủ album.")
+        used = set()
+        for ordinal, g in enumerate(guesses):
+            existing = match_observation(previous,g,match["dy"],old,im,used) if match else None
+            if existing is not None:
+                matched[ordinal] = existing
+                used.add(existing)
+                continue
+            source = g.get("source")
+            if not source or not zalo_export.IMAGE_LABEL.search(source["text"]):
+                raise ValueError("Chưa xác minh được vùng ảnh Zalo này. Không thay bằng ảnh chụp màn hình.")
+            if len(g["boxes"]) != 1:
+                raise ValueError("Album này chưa có đường chọn từng ảnh đã xác minh. Giữ mốc để kiểm tra.")
+            key = hashlib.sha256(json.dumps([run,last,ordinal,source["box"],source["text"]],
+                                           ensure_ascii=False).encode()).hexdigest()
+            result = zalo_export.collect(phone,title,source,key,scope=[run,last])
+            prepared[ordinal] = result
+        # Returning from every viewer must restore the exact conversation.
+        after, after_nodes = phone.capture(title)
+        if after_nodes != nodes:
+            raise ValueError("Hội thoại đã thay đổi trong lúc lấy ảnh. Tệp đã lấy được giữ cục bộ, mốc chưa đổi.")
+        im = after
+        photo = store(im)
     with connect() as db:
         db.execute("begin immediate")
         if db.execute("select last from runs where id=?",(run,)).fetchone()[0] != last:
@@ -161,12 +271,37 @@ def scan(run, phone):
             raise ValueError("Màn hình đã được lưu trong phiên. Kiểm tra mốc.")
         frame = db.execute("insert into frames(run,photo,nodes) values(?,?,?)",
                            (run,photo,json.dumps(nodes,ensure_ascii=False))).lastrowid
-        for g in guesses:
-            images = [dict(name=store(im.crop(box)),kind="crop") for box in g["boxes"]]
-            g.update(images=images or [dict(name=photo,kind="screen")],draft=True)
-            save(db,g,frame)
+        added, reused, used = 0, 0, set()
+        for ordinal, g in enumerate(guesses):
+            order = matched.get(ordinal) if files else (
+                match_observation(previous,g,match["dy"],old,im,used) if match else None)
+            if order is None:
+                if files:
+                    result = prepared[ordinal]
+                    g.update({k:result[k] for k in ("day","at","sender","note","date_source")})
+                    images = [result["image"]]
+                else:
+                    images = [dict(name=store(im.crop(box)),kind="crop") for box in g["boxes"]]
+                g.update(images=images or [dict(name=photo,kind="screen")],draft=True)
+                order = save(db,g,frame)
+                added += 1
+            else:
+                reused += 1
+                # A date divider can become visible only in the next viewport.
+                # Enrich untouched drafts only; never overwrite a human edit.
+                current = db.execute("select * from orders where id=?",(order,)).fetchone()
+                if current["draft"] and current["version"] == 1 and (
+                        (not current["day"] and g.get("day")) or (not current["at"] and g.get("at"))):
+                    obj = dict(current)
+                    obj["images"] = json.loads(obj["images"])
+                    obj["day"] = obj["day"] or g.get("day","")
+                    obj["at"] = obj["at"] or g.get("at","")
+                    save(db,obj)
+            used.add(order)
+            db.execute("insert into observations(frame,ordinal,order_id,payload) values(?,?,?,?)",
+                       (frame,ordinal,order,json.dumps(g,ensure_ascii=False)))
         db.execute("update runs set last=? where id=?",(frame,run))
-        return dict(frame=frame,photo=photo,count=len(guesses))
+        return dict(frame=frame,photo=photo,count=added,reused=reused)
 
 
 def query(db, params):
@@ -186,7 +321,26 @@ def query(db, params):
     for item in items:
         item["images"] = json.loads(item["images"])
         del item["terms"]
+        item["evidence"] = [dict(frame=r["frame"], **json.loads(r["payload"]))
+                            for r in db.execute("select frame,payload from observations where order_id=? order by id",
+                                                (item["id"],))]
+    counts = db.execute("""select count(*) as total,
+        coalesce(sum(day=''),0) as missing_day, coalesce(sum(at=''),0) as missing_time
+        from orders""").fetchone()
+    quality = dict(files=0,previews=0)
+    attached = set()
+    for row in db.execute("select images from orders"):
+        for image in json.loads(row[0]):
+            attached.add(image["name"])
+            quality["files" if image["kind"] == "file" else "previews"] += 1
+    pending = set()
+    for row in db.execute("select payload from exports"):
+        exported = json.loads(row[0]).get("result",{}).get("image",{})
+        if exported.get("name") and exported["name"] not in attached:
+            pending.add(exported["name"])
+    quality["pending_files"] = len(pending)
     return dict(total=total,items=items,runs=recent(db),
+                stats=dict(counts, **quality),
                 drafts=db.execute("select count(*) from orders where draft=1").fetchone()[0],
                 all=db.execute("select count(*) from orders").fetchone()[0])
 

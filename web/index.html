@@ -10,10 +10,12 @@
 <div class="row top"><div><small>TRA CỨU SẢN XUẤT</small><h1 id="heading">Lịch sử lệnh in</h1></div>
 <div class="row"><button id="add">＋ Nhập ảnh</button><button id="scan" class="primary">Quét từ Android</button></div></div>
 <section id="panel" hidden>
-<div class="row wrap"><h2>Quét hội thoại</h2><span class="tag">Thử nghiệm · Chỉ lưu ảnh màn hình</span><button id="closeScan" class="right">Đóng</button></div>
+<div class="row wrap"><h2>Quét hội thoại</h2><span class="tag">Thử nhỏ · Tự lưu tệp ảnh từ Zalo</span><button id="closeScan" class="right">Đóng</button></div>
+<div class="row wrap"><button id="device">Kiểm tra USB và nhóm</button><span id="deviceStatus" role="status">Chưa kiểm tra kết nối</span></div>
 <p>Kết nối USB, mở nhóm Zalo ở vị trí cần lấy, đóng bàn phím và ẩn thông báo. Giữ màn hình sáng, không chạm điện thoại trong khi quét.</p>
+<p>Ứng dụng mở từng ảnh, yêu cầu HD nếu có, lưu bằng Zalo rồi lấy đúng tệp vừa lưu. Ảnh chụp chỉ giữ làm mốc đối chiếu. Không xác định được tệp thì dừng.</p>
 <div class="row wrap"><label>Phiên<select id="run"></select></label><label id="titleBox">Tên nhóm hiển thị<input id="group" placeholder="Nhập chính xác tên nhóm"></label>
-<label>Số màn hình<select id="limit"><option>1</option><option>3</option><option>10</option><option>30</option><option>100</option></select></label>
+<label>Số màn hình thử<select id="limit"><option>1</option><option>3</option></select></label>
 <button class="primary" id="go">Bắt đầu</button><button id="pause" disabled>Tạm dừng</button><button id="only">Xem phiên này</button></div>
 <div class="row status"><a id="anchor" target="_blank" rel="noreferrer" hidden><img id="checkpoint" alt="Mốc cuối"></a><div><strong id="progress"></strong><p id="detail" role="status"></p></div></div>
 </section>
@@ -24,6 +26,7 @@
 <input id="q" type="search" placeholder="Tìm nội dung in, người gửi, @tên…" aria-label="Tìm lệnh">
 <button id="reset">Bỏ lọc</button><select id="cols" aria-label="Số cột"><option value="3">3 cột</option><option value="4" selected>4 cột</option><option value="5">5 cột</option><option value="6">6 cột</option></select></section>
 <div class="row count"><strong id="total"></strong><span id="sub"></span></div>
+<p id="stats"></p>
 <div id="grid"></div>
 <div id="empty" hidden><div class="paper"><i></i><i></i><i></i></div><h2 id="emptyTitle">Thêm lệnh in đầu tiên</h2><p id="message"></p><button id="first" class="primary">Chọn ảnh từ máy</button></div>
 <div class="row paging"><button id="back">← Trang trước</button><span id="page"></span><button id="more">Trang sau →</button></div>
@@ -37,6 +40,7 @@
 <div class="row"><label>Ngày gửi<input type="date" id="day"></label><label>Giờ gửi<input type="time" id="at"></label></div>
 <label>Người gửi<input id="sender" placeholder="Chưa xác định"></label>
 <label>Nội dung in<textarea id="note" rows="4" placeholder="Tin nhắn kèm ảnh, trước hoặc sau ảnh"></textarea></label>
+<div id="evidence" hidden></div>
 <div class="row wrap"><button id="copy">Chép nội dung</button><button id="source">Xem hội thoại</button></div>
 <div id="context" hidden></div>
 <label class="row check"><input type="checkbox" id="verify">Cần kiểm tra lại</label>

@@ -21,11 +21,25 @@ def action(endpoint, payload):
     if endpoint == "upload":
         return dict(name=ar.store(payload),kind="file")
     data = json.loads(payload)
+    if endpoint == "device":
+        if not device_lock.acquire(False):
+            raise ValueError("Đang quét. Chờ bước hiện tại hoàn tất trước khi kiểm tra USB.")
+        try:
+            phone = android.Phone()
+            title = data.get("title", "").strip()
+            if title:
+                nodes, w, h = phone.inspect(title)
+                guesses = android.propose(nodes,w,h)
+                return dict(connected=True, verified=True, images=sum(len(g["boxes"]) for g in guesses),
+                            groups=len(guesses))
+            return dict(connected=True, verified=False)
+        finally:
+            device_lock.release()
     if endpoint == "step":
         if not device_lock.acquire(False):
             raise ValueError("Một cửa sổ khác đang quét.")
         try:
-            return ar.scan(int(data["run"]), android.Phone())
+            return ar.scan(int(data["run"]), android.Phone(), files=True)
         finally:
             device_lock.release()
     with ar.connect() as db:

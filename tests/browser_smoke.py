@@ -43,6 +43,31 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     app.android.Phone = Mock(side_effect=ValueError("USB test"))
     page.click("#go")
     page.wait_for_selector("#go:enabled")
+    # Pause waits for the in-flight step and prevents a second step in a 3-step run.
+    started, release = threading.Event(), threading.Event()
+    steps = []
+    original_action = app.action
+    def delayed_action(endpoint,payload):
+        if endpoint == "step":
+            steps.append(1)
+            started.set()
+            if not release.wait(8):
+                raise ValueError("Synthetic step timeout")
+            return dict(count=1,reused=0)
+        return original_action(endpoint,payload)
+    app.action = delayed_action
+    try:
+        page.select_option("#limit","3")
+        page.click("#go")
+        assert started.wait(3)
+        page.click("#pause")
+        release.set()
+        page.wait_for_selector("#go:enabled")
+        assert len(steps)==1
+        assert page.inner_text("#detail").startswith("Đã tạm dừng.")
+    finally:
+        release.set()
+        app.action = original_action
     page.click("#closeScan")
     page.click("#all")
     page.click(".card")

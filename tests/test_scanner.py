@@ -1,0 +1,269 @@
+import io
+import sqlite3
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+from contextlib import closing
+
+from PIL import Image
+
+import android
+import archive as ar
+import zalo_export as ze
+import test_archive as fixture
+from test_archive import Phone, viewport
+
+
+def node(box, text="", kind="TextView", message="", rid=""):
+    return dict(box=box,text=text,kind=kind,message=message,rid=rid)
+
+
+class ExportPhone:
+    """Synthetic Zalo viewer and MediaStore, with a disconnect after save."""
+    def __init__(self):
+        self.source = node([30,200,530,450],"11/12/2025\n[Hình ảnh]Mực đỏ\n09:20","ViewGroup")
+        self.mode = "chat"
+        self.saves = 0
+        self.disconnect = False
+        self.hd = False
+        image = io.BytesIO()
+        Image.new("RGB",(900,700),"red").save(image,"PNG")
+        self.raw = image.getvalue()
+
+    def inspect(self,title):
+        if self.mode != "chat":
+            raise ValueError("not in chat")
+        return [self.source],600,1000
+
+    def capture(self,title):
+        return viewport(), self.inspect(title)[0]
+
+    def hierarchy(self):
+        root = ET.Element("hierarchy")
+        ET.SubElement(root,"node",{"package":android.PACKAGE})
+        if self.mode == "viewer":
+            for rid,text,box in [
+                ("photo_origin_view","","[0,0][600,1000]"),
+                ("action_bar_title","Thợ A","[10,10][200,40]"),
+                ("action_bar_subtitle","09:20 11/12/2025","[10,40][250,70]"),
+                ("tv_caption","Mực đỏ","[10,800][400,850]"),
+                ("view_hd_image","HD","[10,900][50,940]"),
+                ("menu_photo_download","","[400,10][450,60]"),
+                ("home","","[0,10][50,60]")]:
+                ET.SubElement(root,"node",{"resource-id":"com.zing.zalo:id/"+rid,
+                    "package":android.PACKAGE,"text":text,"bounds":box,"enabled":"true"})
+        return ET.tostring(root)
+
+    def call(self,*args):
+        if args[:3] == ("shell","input","tap"):
+            x,y = map(int,args[3:])
+            if self.mode == "chat":
+                self.mode = "viewer"
+            elif x > 400:
+                self.saves += 1
+            elif y > 900:
+                self.hd = True
+            else:
+                self.mode = "chat"
+            return b""
+        if args[:3] == ("shell","date","+%s"):
+            return b"2000000000"
+        if args[0] == "shell" and args[1].startswith("content query"):
+            if "--projection relative_path:owner_package_name" in args[1]:
+                return b"Row: 0 relative_path=Pictures/Zalo/, owner_package_name=com.zing.zalo"
+            if self.saves and self.disconnect:
+                self.disconnect = False
+                raise ValueError("USB")
+            return b"Row: 0 _id=81" if self.saves else b"No result found."
+        if args[:2] == ("exec-out","content"):
+            return self.raw
+        raise AssertionError(args)
+
+
+class Scanner(unittest.TestCase):
+    setUp = fixture.Archive.setUp
+    data = fixture.Archive.data
+    def test_evidence_retains_before_after_and_tag(self):
+        before = node([30,150,510,190],"@Thợ in màu xanh")
+        photo = node([30,200,530,500],"", "ImageView")
+        after = node([30,510,510,550],"Giao sáng mai")
+        result = android.propose([after,photo,before],600,1000)[0]
+        self.assertEqual([c["relation"] for c in result["candidates"]],["before","after"])
+        self.assertEqual([c["text"] for c in result["candidates"]],[before["text"],after["text"]])
+        self.assertEqual(result["note"],"")
+        self.assertEqual(result["sender"],"")
+        self.assertEqual(result["day"],"")
+
+    def test_multirow_album_uses_message_boundary(self):
+        photos = [node([30+x*250,200+y*210,275+x*250,400+y*210],
+                       kind="ImageView",message="a") for y in range(2) for x in range(2)]
+        caption = node([30,625,530,660],"Hai màu",message="a")
+        separate = node([30,680,530,900],kind="ImageView",message="b")
+        result = android.propose([*photos,caption,separate],600,1000)
+        self.assertEqual([len(g["boxes"]) for g in result],[4,1])
+        self.assertEqual(result[0]["note"],"Hai màu")
+        self.assertEqual(result[0]["candidates"][0]["relation"],"caption")
+
+    def test_same_occurrence_reused_but_same_picture_elsewhere_kept(self):
+        class Screens(Phone):
+            def __init__(self,*screens):
+                super().__init__(*[im for im,_ in screens])
+                self.nodes = iter([ns for _,ns in screens])
+            def capture(self,title):
+                im,_ = super().capture(title)
+                return im,next(self.nodes)
+        a,b = viewport(),viewport(300)
+        first = node([40,200,250,430],kind="ImageView")
+        moved = node([40,500,250,730],kind="ImageView")
+        another = node([40,200,250,430],kind="ImageView")
+        # Same bytes at a different occurrence must remain a distinct order.
+        b.paste(a.crop(first["box"]),(40,200))
+        ar.scan(1,Screens((a,[first])))
+        result = ar.scan(1,Screens((b,[another,moved])))
+        self.assertEqual(result["reused"],1)
+        self.assertEqual(result["count"],1)
+        data = self.data()
+        self.assertEqual(data["total"],2)
+        self.assertEqual(sorted(len(r["evidence"]) for r in data["items"]),[1,2])
+
+    def test_files_mode_saves_file_and_exact_metadata(self):
+        phone = ExportPhone()
+        ar.scan(1,phone,files=True)
+        item = self.data()["items"][0]
+        self.assertEqual((item["day"],item["at"],item["sender"],item["note"]),
+                         ("2025-12-11","09:20","Thợ A","Mực đỏ"))
+        self.assertEqual(item["images"][0]["kind"],"file")
+        self.assertEqual(ar.media_path(item["images"][0]["name"]).read_bytes(),phone.raw)
+        self.assertTrue(phone.hd)
+        self.assertEqual(self.data()["stats"]["previews"],0)
+
+    def test_order_date_in_caption_is_not_send_day(self):
+        phone = ExportPhone()
+        phone.mode = "viewer"
+        ns = ze.ui(phone)
+        ze.resource(ns,"action_bar_subtitle").set("text","09:20 Thứ Hai")
+        source = dict(phone.source,text="[Hình ảnh]Hẹn 11/12/2025\n09:20")
+        self.assertEqual(ze.metadata(ns,source,phone)["day"],"")
+
+    def test_album_stops_without_claiming_single_image_is_complete(self):
+        phone = ExportPhone()
+        phone.source["text"] = "[Album]Hai màu\n09:20"
+        with self.assertRaisesRegex(ValueError,"Album"):
+            ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,0)
+        self.assertEqual(self.data()["total"],0)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_capture_masks_actual_header_and_composer(self):
+        phone = android.Phone.__new__(android.Phone)
+        nodes = [node([0,170,600,920],kind="RecyclerView",rid="chatlinelist")]
+        image = viewport()
+        raw = io.BytesIO()
+        image.save(raw,"PNG")
+        with patch.object(phone,"inspect",return_value=(nodes,600,1000)), patch.object(phone,"call",return_value=raw.getvalue()):
+            captured,_ = phone.capture("Test")
+        self.assertEqual(captured.getpixel((100,160)),(255,255,255))
+        self.assertEqual(captured.getpixel((100,940)),(255,255,255))
+        self.assertEqual(captured.getpixel((100,500)),image.getpixel((100,500)))
+
+    def test_clipped_occurrence_reused_by_shared_edge_and_pixels(self):
+        class Screens(Phone):
+            def __init__(self,im,source):
+                super().__init__(im)
+                self.source = source
+            def capture(self,title):
+                im,_ = super().capture(title)
+                return im,[self.source]
+        text = "[Hình ảnh]Mực đỏ\n09:20"
+        first = node([40,155,250,430],text,"ViewGroup")
+        revealed = node([40,200,250,730],text,"ViewGroup")
+        ar.scan(1,Screens(viewport(),first))
+        result = ar.scan(1,Screens(viewport(300),revealed))
+        self.assertEqual(result["reused"],1)
+        self.assertEqual(self.data()["total"],1)
+
+    def test_later_date_divider_enriches_only_untouched_draft(self):
+        class Screens(Phone):
+            def __init__(self,im,source):
+                super().__init__(im)
+                self.source = source
+            def capture(self,title):
+                im,_ = super().capture(title)
+                return im,[self.source]
+        text = "[Hình ảnh]Mực đỏ\n09:20"
+        first = node([40,200,250,430],text,"ViewGroup")
+        moved = node([40,500,250,730],"11/12/2025\n"+text,"ViewGroup")
+        ar.scan(1,Screens(viewport(),first))
+        self.assertEqual(self.data()["items"][0]["day"],"")
+        result = ar.scan(1,Screens(viewport(300),moved))
+        self.assertEqual(result["reused"],1)
+        self.assertEqual(self.data()["items"][0]["day"],"2025-12-11")
+
+    def test_new_non_zalo_file_is_rejected(self):
+        phone = ExportPhone()
+        original = phone.call
+        def call(*args):
+            if args[0] == "shell" and "--projection relative_path:owner_package_name" in args[1]:
+                return b"Row: 0 relative_path=DCIM/Camera/, owner_package_name=com.android.camera"
+            return original(*args)
+        phone.call = call
+        with self.assertRaisesRegex(ValueError,"không xác minh"):
+            ar.scan(1,phone,files=True)
+        self.assertEqual(self.data()["total"],0)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_disconnect_after_save_recovers_without_second_phone_save(self):
+        phone = ExportPhone()
+        phone.disconnect = True
+        with self.assertRaisesRegex(ValueError,"USB"):
+            ze.collect(phone,"Test",phone.source,"synthetic-key")
+        self.assertEqual(phone.saves,1)
+        result = ze.collect(phone,"Test",phone.source,"synthetic-key")
+        self.assertEqual(result["image"]["kind"],"file")
+        self.assertEqual(phone.saves,1)
+        self.assertEqual(phone.mode,"chat")
+
+    def test_scan_recovers_viewer_after_usb_disconnect(self):
+        phone = ExportPhone()
+        phone.disconnect = True
+        with self.assertRaisesRegex(ValueError,"USB"):
+            ar.scan(1,phone,files=True)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+        self.assertEqual(phone.mode,"viewer")
+        ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,1)
+        self.assertEqual(self.data()["total"],1)
+
+    def test_ambiguous_new_files_do_not_attach_or_advance(self):
+        phone = ExportPhone()
+        original = phone.call
+        def call(*args):
+            result = original(*args)
+            if args[0] == "shell" and args[1].startswith("content query") and phone.saves:
+                return b"Row: 0 _id=81\nRow: 1 _id=82"
+            return result
+        phone.call = call
+        with self.assertRaisesRegex(ValueError,"duy nhất"):
+            ar.scan(1,phone,files=True)
+        self.assertEqual(self.data()["total"],0)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_legacy_migration_backup_and_idempotence(self):
+        ar.scan(1,Phone(viewport()))
+        with ar.connect() as db:
+            db.execute("drop table observations")
+            db.execute("drop table exports")
+            db.execute("pragma user_version=0")
+        ar.setup()
+        backups = list((ar.ROOT/"backups").glob("*.sqlite"))
+        self.assertEqual(len(backups),1)
+        with closing(sqlite3.connect(backups[0])) as db:
+            self.assertEqual(db.execute("select count(*) from orders").fetchone()[0],1)
+            self.assertEqual(db.execute("pragma user_version").fetchone()[0],0)
+        self.assertEqual(self.data()["total"],1)
+        ar.setup()
+        self.assertEqual(len(list((ar.ROOT/"backups").glob("*.sqlite"))),1)
+
+
+if __name__ == "__main__":
+    unittest.main()
