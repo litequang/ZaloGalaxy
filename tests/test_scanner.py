@@ -18,6 +18,35 @@ def node(box, text="", kind="TextView", message="", rid=""):
     return dict(box=box,text=text,kind=kind,message=message,rid=rid)
 
 
+class Scroll(unittest.TestCase):
+    def test_slow_short_scroll_uses_live_chat_bounds(self):
+        phone = object.__new__(android.Phone)
+        chat = node([40, 200, 560, 900], rid="chatlinelist")
+        with patch.object(phone,"inspect",return_value=([chat],600,1000)) as inspect, \
+                patch.object(phone,"call") as call, patch.object(android.time,"sleep"):
+            phone.scroll("Test",(600,1000))
+        inspect.assert_called_once_with("Test")
+        call.assert_called_once_with("shell","input","swipe","300","466","300","571","1200")
+
+    def test_changed_or_unverified_viewport_never_swipes(self):
+        phone = object.__new__(android.Phone)
+        valid = node([0, 200, 600, 900], rid="chatlinelist")
+        cases = [([],600,1000), ([valid,valid],600,1000), ([valid],600,1100),
+                 ([node([0,-1,600,900],rid="chatlinelist")],600,1000),
+                 ([node([0,200,600,300],rid="chatlinelist")],600,1000)]
+        for state in cases:
+            with self.subTest(state=state), patch.object(phone,"inspect",return_value=state), \
+                    patch.object(phone,"call") as call:
+                with self.assertRaises(ValueError):
+                    phone.scroll("Test",(600,1000))
+                call.assert_not_called()
+        with patch.object(phone,"inspect",side_effect=ValueError("Wrong group")), \
+                patch.object(phone,"call") as call:
+            with self.assertRaisesRegex(ValueError,"Wrong group"):
+                phone.scroll("Test",(600,1000))
+            call.assert_not_called()
+
+
 class ExportPhone:
     """Synthetic Zalo viewer and MediaStore, with a disconnect after save."""
     def __init__(self):

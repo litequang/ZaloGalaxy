@@ -247,7 +247,18 @@ class Phone:
         return img, nodes
 
     def scroll(self, title, size):
-        _, w, h = self.inspect(title)
-        self.call("shell", "input", "swipe", str(w//2), str(int(h*.30)),
-                  str(w//2), str(int(h*.60)), "780")
+        nodes, w, h = self.inspect(title)
+        chats = [n["box"] for n in nodes if n["rid"] == "chatlinelist"]
+        if (w, h) != tuple(size) or len(chats) != 1:
+            raise ValueError("Vùng hội thoại hoặc kích thước đã thay đổi. Giữ mốc, không cuộn.")
+        left, top, right, bottom = chats[0]
+        if not (0 <= left < right <= w and 0 <= top < bottom <= h) or bottom-top < 200:
+            raise ValueError("Chưa xác minh được vùng cuộn hội thoại. Giữ mốc.")
+        # A long swipe can fling past the overlap needed for deduplication.
+        # Stay inside the observed chat viewport and move slowly by 15%.
+        x = (left+right)//2
+        start = top + (bottom-top)*38//100
+        end = top + (bottom-top)*53//100
+        self.call("shell", "input", "swipe", str(x), str(start),
+                  str(x), str(end), "1200")
         time.sleep(1.4)

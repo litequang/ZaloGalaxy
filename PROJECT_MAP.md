@@ -22,6 +22,7 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | android.py · Phone, parse | ADB, xác minh đúng tiêu đề nhóm và ô chat, lọc node, chụp và cuộn | Khác biệt phiên bản Android hoặc Zalo |
 | android.py · propose | Gom ImageView cùng hàng và tìm chữ lân cận | Chú thích, album, ngày giờ |
 | android.py · alignment | So ảnh xám trong vùng hội thoại, thử dịch dọc về tin cũ | Khôi phục sau cuộn |
+| android.py · Phone.scroll | Cuộn chậm 15% chiều cao chatlinelist thực tế; dừng nếu kích thước/vùng chat đổi | Giữ phần chồng lấp giữa hai mốc |
 | zalo_export.py | Trình xem Zalo đã khảo sát: photo_origin_view, view_hd_image, menu_photo_download, home; MediaStore theo cửa sổ 122 giây, kiểm tra thư mục và owner Zalo, nhật ký trước khi Lưu | Lấy tệp thật, ngày/giờ/chú thích, phục hồi sau Lưu |
 | zalo_export.py · move_viewer, collect_confirmed_album, verify_single | Sự kiện uiautomator events có FromIndex/ToIndex của ViewPager; mẫu nhiều ảnh theo số lượng người vận hành xác nhận; kiểm tra hai phía và giữ ảnh trùng byte thành các vị trí riêng | Thứ tự, ranh giới ảnh kề, thử album |
 | archive.py · import_selected_album, pending_albums; POST album_sources/album | Một tin mẫu được nhập có thể thử lại cùng key; bằng chứng và metadata từng ảnh trong JSON images; không thay đổi runs.last | Nhập mẫu nhiều ảnh và nối lượt dở |
@@ -64,6 +65,14 @@ Giới hạn hiện tại là so hình gần đúng, có thể sai với mẫu l
 - **P2** Sau khi dữ liệu ổn định mới cân nhắc đóng gói .exe và tối ưu kho lớn. Không ghi dữ liệu thật vào bộ cài.
 
 Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi còn lại và bước kiểm chứng tiếp theo tại đây.
+
+### Chuẩn bị thử cuộn liên tiếp
+
+- Giảm cử chỉ cuộn từ 30% chiều cao màn hình/780 ms xuống 15% chiều cao vùng hội thoại/1200 ms. Dùng bounds chatlinelist vừa đọc, kiểm tra kích thước với lần chụp; không có đúng một vùng hợp lệ thì không gửi cử chỉ. Mục đích là giảm quán tính làm mất phần chồng lấp; mức cải thiện thực tế chưa được đo.
+- Thêm hồi quy cho cử chỉ trong vùng chat, đổi kích thước, thiếu/trùng node, bounds không hợp lệ và sai nhóm. Không thay thuật toán khớp mốc, không đặt lại phiên cũ.
+- ADB còn kết nối nhưng Zalo không ở màn hình trước trong lần kiểm tra mới nhất. Đang chờ chủ máy mở lại đúng hội thoại để đo cuộn và thử 3 màn hình; vẫn chưa sẵn sàng quét toàn bộ lịch sử. Tự xác định số ảnh album và thử rút cáp thực tế vẫn còn mở.
+- Kiểm tra thay đổi cuộn: 33 unittest, kiểm tra cú pháp JavaScript và Edge browser smoke đều đạt.
+- Chủ máy chọn hướng nhập mới: lấy ảnh từ thư viện của đúng nhóm, giữ ngày/giờ/người gửi/chú thích của từng ảnh; lấy tin chữ riêng và đề xuất ghép tin trước/sau gần nhất theo thời gian. Không bắt buộc xác minh số ảnh album trước khi lưu từng ảnh. Giữ nguồn riêng và nhóm ghép ở dạng nháp; không suy ra tin rời chắc chắn thuộc một ảnh. Cần thử lượt thư viện nhỏ trước khi mở rộng; chưa có lượt thư viện hàng loạt đã kiểm chứng.
 
 ## Nhật ký Windows · 17/12/2026
 
