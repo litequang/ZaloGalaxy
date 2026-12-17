@@ -22,7 +22,9 @@ def ui(phone):
     if start < 0 or end < start:
         raise ValueError("Không đọc được trình xem ảnh Zalo.")
     root = ElementTree.fromstring(raw[start:end+12])
-    return [n for n in root.iter("node") if n.get("package") == android.PACKAGE]
+    nodes = [n for n in root.iter("node") if n.get("package") == android.PACKAGE]
+    android.reject_interruptions(nodes)
+    return nodes
 
 
 def resource(nodes, rid, required=True):

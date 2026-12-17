@@ -18,6 +18,12 @@ CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 DATE = re.compile(r"\b(\d{1,2}/\d{1,2}/\d{4})\b")
 
 
+def reject_interruptions(nodes):
+    if any(n.get("package") == PACKAGE and
+           n.get("resource-id","").split("/")[-1] == "call_main_frame" for n in nodes):
+        raise ValueError("Zalo đang có cuộc gọi. Xử lý cuộc gọi rồi mở lại đúng nhóm để quét tiếp. Mốc đã lưu vẫn được giữ.")
+
+
 def message_day(text):
     marker = re.search(r"^\[Hình ảnh\]",text,re.M|re.I)
     prefix = text[:marker.start()] if marker else ""
@@ -38,6 +44,7 @@ def parse(raw, title):
     if start < 0 or end < start:
         raise ValueError("Android chưa trả về giao diện. Mở khóa và giữ yên màn hình.")
     root = ElementTree.fromstring(raw[start:end + len(b"</hierarchy>")])
+    reject_interruptions(root.iter("node"))
     nodes = []
     def visit(n, path=(), message=""):
         m = BOUNDS.fullmatch(n.get("bounds", ""))

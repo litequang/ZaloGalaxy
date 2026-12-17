@@ -145,6 +145,33 @@ class Scanner(unittest.TestCase):
         source = dict(phone.source,text="[Hình ảnh]Hẹn 11/12/2025\n09:20")
         self.assertEqual(ze.metadata(ns,source,phone)["day"],"")
 
+    def test_incoming_call_blocks_save_even_if_viewer_nodes_remain_visible(self):
+        phone = ExportPhone()
+        phone.mode = "viewer"
+        original = phone.hierarchy
+        def interrupted():
+            root = ET.fromstring(original())
+            ET.SubElement(root,"node",{"package":android.PACKAGE,
+                "resource-id":"com.zing.zalo:id/call_main_frame","bounds":"[0,0][600,1000]"})
+            return ET.tostring(root)
+        phone.hierarchy = interrupted
+        with self.assertRaisesRegex(ValueError,"cuộc gọi"):
+            ze.collect(phone,"Test",phone.source,"interrupted-by-call")
+        self.assertEqual(phone.saves,0)
+        self.assertEqual(phone.mode,"viewer")
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_call_overlay_blocks_capture_even_with_group_header_behind_it(self):
+        root = ET.Element("hierarchy")
+        for rid,text,box,kind in [
+                ("actionbar_txtTitle","Test","[70,20][500,100]","TextView"),
+                ("chatinput_text","","[20,930][480,990]","EditText"),
+                ("call_main_frame","","[0,0][600,1000]","FrameLayout")]:
+            ET.SubElement(root,"node",{"package":android.PACKAGE,"resource-id":"com.zing.zalo:id/"+rid,
+                "text":text,"bounds":box,"class":"android.widget."+kind})
+        with self.assertRaisesRegex(ValueError,"cuộc gọi"):
+            android.parse(ET.tostring(root),"Test")
+
     def test_album_stops_without_claiming_single_image_is_complete(self):
         phone = ExportPhone()
         phone.source["text"] = "[Album]Hai màu\n09:20"
