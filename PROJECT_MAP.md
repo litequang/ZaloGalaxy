@@ -54,3 +54,9 @@ Giới hạn hiện tại là so hình gần đúng, có thể sai với mẫu l
 - **P2** Sau khi dữ liệu ổn định mới cân nhắc đóng gói .exe và tối ưu kho lớn. Không ghi dữ liệu thật vào bộ cài.
 
 Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi còn lại và bước kiểm chứng tiếp theo tại đây.
+
+## Nhật ký Windows · 17/12/2026
+
+- Giai đoạn 1: clone kho vào máy Windows, đọc đủ bốn tài liệu, fetch và xác nhận nhánh main sạch. Tạo `.venv` bằng Python 3.14, cài Pillow và Playwright; Node.js 22 và Edge hoạt động. Cài Platform-Tools chính thức trong thư mục được Git bỏ qua.
+- Chạy ứng dụng trên 127.0.0.1, dữ liệu ở `%LOCALAPPDATA%\ZaloGalaxy` ngoài repo. Kiểm thử nền: 9 unittest đạt, `node --check web/app.js` đạt, Edge browser smoke đạt.
+- ADB chưa thấy thiết bị tại thời điểm kiểm tra. Chưa đọc hội thoại, chưa lấy ảnh thật, chưa kiểm chứng lưu ảnh Zalo hay rút cáp thực tế. Tiếp theo: cải thiện giữ ngữ cảnh/album và chống trùng bằng fixture giả lập, sau đó thử 1 rồi 3 màn hình khi điện thoại sẵn sàng. Chưa cho phép suy diễn đã đủ điều kiện quét cả năm.
