@@ -1,5 +1,17 @@
 # Khảo sát Bulk Import · Giai đoạn 1 · 17/12/2026
 
+## Bổ sung: thư mục theo nhóm và JPEG XL
+
+Sau khi chủ máy chỉ dẫn cách chia thư mục, đã khảo sát **cấu trúc và metadata hệ thống tệp**, không chép hàng loạt nội dung các nhóm. Có nhánh `Android/data/com.zing.zalo/files/zalo/picture/group/group_<mã số>`: thấy 359 thư mục con theo mẫu này. Lượt metadata đầy đủ trước phép thử ảnh trắng đọc được 44.245 tệp; không dùng con số này làm tổng ảnh của nhóm sản xuất. Tên thư mục không chứa tiêu đề nhóm đã cho phép.
+
+Phép dò `find ... -exec stat ... {} +` ban đầu bị lỗi chia lô và chỉ trả 12.810 tệp, nên kết quả đó không đầy đủ. Chuyển sang `find ... -print0 | xargs -0 -n 100 stat ...` cho lượt hoàn tất không lỗi. Không được bỏ qua mã thoát/stderr khi lập manifest.
+
+Đã xác minh lại đúng hội thoại sản xuất, mở ảnh khác từ bounds thực tế và yêu cầu HD. Một tệp có thời điểm truy cập thay đổi ở một thư mục con; đây mới là **ứng viên ánh xạ**, chưa đủ chứng minh cả nhánh thuộc nhóm. Chép riêng tệp ứng viên được phép kiểm tra: 188.572 byte, JPEG XL dạng codestream, đọc được 1074×2340 pixel sau khi cài bộ đọc nghiên cứu. Pillow mặc định chưa nhận tệp này không có nghĩa tệp bị mã hóa hoặc không phải ảnh. Môi trường cục bộ đã cài `pillow-jxl-plugin==1.3.8`; chưa thêm dependency này vào ứng dụng. [Plugin được tài liệu Pillow liệt kê](https://pillow.readthedocs.io/en/stable/handbook/third-party-plugins.html), [mã nguồn và cách đăng ký bộ đọc](https://github.com/Isotr0py/pillow-jpegxl-plugin).
+
+Chủ máy cho phép gửi một ảnh trắng vào **một nhóm thử được chỉ định riêng**. Đã tạo PNG trắng 1280×720, đưa vào thư mục thử riêng trên điện thoại và mở màn hình chọn nơi gửi. Chưa bấm Gửi; chủ máy báo đã gửi thay nên ngừng toàn bộ thao tác gửi, tránh gửi trùng. Lượt metadata sau đó có 1 tệp mới và 2 tệp đổi size/mtime ở 2 thư mục. Kiểm tra cục bộ cho thấy cả ba không đạt tiêu chí ảnh trắng; chưa thể gán chúng cho ảnh thử hoặc kết luận mã thư mục của nhóm thử. Không lấy thư mục nhóm thử làm thư mục sản xuất.
+
+Trong lúc chuyển về danh sách hội thoại để tìm nhóm thử, `uiautomator dump` bắt đầu thoát mã 137; ADB vẫn kết nối và đọc metadata được. Chưa xác minh được màn hình nhóm thử nên không điều hướng bằng tọa độ đoán, không chép nguyên nhánh ứng viên. Toàn bộ ảnh, manifest, đường dẫn và dấu nguồn chỉ ở `device-local/bulk-research` và `device-local/bulk-white-test`, ngoài Git. Chưa thay schema hoặc bộ quét. Bước tiếp: khôi phục khả năng đọc UI, xác minh ảnh thử/thư mục bằng nguồn chắc chắn, rồi thử copy giới hạn trong đúng nhánh đã chứng minh, bảo toàn JXL thô và tạo bản xem riêng.
+
 Bulk copy **khả thi và nhanh với ảnh đã được Zalo xuất ra vùng có thể đọc**, nhưng chưa có đường đã kiểm chứng để lấy toàn bộ ảnh HD hơn một năm kèm mã tin nhắn mà không đi qua giao diện. Điểm khó là xác định đúng phạm vi nhóm, tìm ảnh chưa xuất và liên kết về tin gửi; tốc độ USB không phải nút thắt chính trong mẫu.
 
 Chưa thay kiến trúc, schema, bộ quét hoặc cách nhập hiện tại. Báo cáo này phân biệt kết quả đo, tài liệu chính thức và phương án cần kiểm chứng tiếp.

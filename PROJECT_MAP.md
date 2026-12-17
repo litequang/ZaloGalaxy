@@ -1,5 +1,9 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
+**Bổ sung khảo sát thư mục nhóm:** đã thấy `files/zalo/picture/group/group_<mã số>` và đọc metadata đầy đủ 44.245 tệp trong 359 nhánh. Một ảnh thuộc hội thoại sản xuất đã xác minh tạo dấu truy cập ở một nhánh ứng viên; tệp mẫu là JXL đọc được 1074×2340 sau khi cài bộ đọc nghiên cứu cục bộ. Chưa chứng minh mã nhánh của nhóm sản xuất hoặc phạm vi HD. Chủ máy đã gửi ảnh thử thay thao tác gửi của AI; chưa xác định được tệp trắng trong cache. `uiautomator dump` hiện thoát 137 dù ADB còn kết nối, nên dừng điều hướng và chưa copy cả nhánh. Xem phần bổ sung đầu [báo cáo](docs/BULK_IMPORT_RESEARCH.md). Bộ quét/schema/checkpoint cũ không thay đổi; bộ đọc JXL chưa được tích hợp vào app.
+
+Kiểm chứng sau phép thử: toàn bộ hàng trong 5 bảng kho khớp bản sao trước khảo sát; SQLite quick_check đạt. 63 unittest, kiểm tra cú pháp JavaScript và Edge smoke đều đạt. Worker vẫn tạm dừng; không gửi thêm ảnh sau khi chủ máy báo đã gửi thay.
+
 **Đã khảo sát Bulk Import giai đoạn 1; chưa đổi kiến trúc.** Worker hiện tạm dừng tại 11 màn hình/6 vị trí ảnh để bảo toàn mốc nghiên cứu. Copy 6 tệp đã xuất mất khoảng 0,25 giây, nhưng chưa có nguồn HD toàn lịch sử gắn đúng nhóm và chưa thể tự ghép pHash từ ô tin gộp. Xem [báo cáo Bulk Import](docs/BULK_IMPORT_RESEARCH.md). Chưa xác nhận đã lấy đủ lịch sử cả năm.
 
 **Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm mẫu 2 ảnh và lượt lướt 3 ảnh độc lập kèm giờ/chú thích. Hướng chính mới là lấy từng ảnh từ trình xem mở qua hội thoại, không chờ đếm album; giữ thời gian và chú thích, ghép tin chữ rời sau. Chưa quét cả năm; ngày đầy đủ còn thiếu ở một số ảnh. Không coi bản nháp là lệnh đã xác nhận.
