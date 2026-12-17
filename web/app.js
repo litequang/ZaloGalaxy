@@ -157,7 +157,7 @@ $('device').onclick = async () => {
 };
 let albumChoices = [];
 const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo',
-  'photoInspect','photoSource','photoCount','photoGo','photoAll'];
+  'photoInspect','photoSource','photoCount','photoGo','photoAll','photoBulk'];
 function albumTitle() {
   return runs.find(r=>String(r.id)===$('run').value)?.title || $('group').value.trim();
 }
@@ -171,7 +171,7 @@ $('photoInspect').onclick = async () => {
     photoChoices.push(...data.sources.map(source=>({source,key:crypto.randomUUID()})));
     $('photoSource').replaceChildren();
     photoChoices.forEach((item,i)=>$('photoSource').add(new Option(
-      (item.pending?'Tiếp tục lượt dở · ':'')+item.source.text.replace(/\s+/g,' ').slice(0,100),String(i))));
+      (item.pending?'Tiếp tục lượt dở · ':'')+(item.source.text || 'Phiên quét hội thoại').replace(/\s+/g,' ').slice(0,100),String(i))));
     $('photoGo').disabled = !photoChoices.length;
     $('photoAll').disabled = !photoChoices.length;
     if (photoChoices[0]?.mode==='walk') $('photoGo').disabled = true;
@@ -205,12 +205,13 @@ async function photoProgress() {
       refreshRun();
       await load();
     }
+    if (status.mode==='conversation') bulkKey=status.key;
     if (status.running && status.count!==photoLastCount) await load();
     photoLastCount = status.count;
     photoWasRunning = status.running;
     $('photoStatus').textContent = (status.running?(status.stopping?'Đang chờ ảnh hiện tại xong. ':'Đang lấy ảnh liên tục. '):
       status.error?'Đã dừng do lỗi. ':status.boundary?'Đã tới đầu danh sách đang nạp. ':'Đã tạm dừng. ')+
-      'Đã ghi mốc '+status.count+' ảnh · mới '+status.new+' · dùng lại '+status.reused+
+      'Đã ghi mốc '+status.count+' ảnh'+(status.mode==='conversation'?' / '+status.frames+' màn hình':'')+' · mới '+status.new+' tin · dùng lại '+status.reused+
       ' · chưa rõ ngày đầy đủ '+status.missing_day+'. '+(status.error || '')+
       (status.boundary?' Chưa xác nhận đã hết lịch sử nhóm.':'');
   } catch(e) { $('photoStatus').textContent = e.message; }
@@ -224,6 +225,15 @@ $('photoAll').onclick = async () => {
   item.walkKey ||= item.mode==='walk'?item.key:crypto.randomUUID();
   try {
     await api('photo_start',{title:albumTitle(),source:item.source,key:item.walkKey});
+    await photoProgress();
+  } catch(e) { $('photoStatus').textContent = e.message; }
+};
+let bulkKey;
+$('photoBulk').onclick = async () => {
+  if (running) return;
+  bulkKey ||= photoChoices.find(item=>item.scan_mode==='conversation')?.key || crypto.randomUUID();
+  try {
+    await api('photo_start',{title:albumTitle(),source:{kind:'conversation'},key:bulkKey,mode:'conversation'});
     await photoProgress();
   } catch(e) { $('photoStatus').textContent = e.message; }
 };
@@ -409,7 +419,7 @@ function paint() {
     im.kind==='file'?'Tệp đã nhập từ máy':'Bản xem trước từ màn hình, không dùng làm file in.';
   $('messageTime').textContent = im?.message?
     'Nhãn thời gian từ Zalo: '+(im.message.subtitle || 'Chưa đọc được')+
-    (im.message.day?' · Ngày '+im.message.day:' · Chưa rõ ngày đầy đủ')+
+    (im.message.day?' · Ngày '+(im.message.date_source?.includes('backtracked')?'quy đổi ':'')+im.message.day:' · Chưa rõ ngày đầy đủ')+
     (im.message.note?' · Có chú thích kèm ảnh':' · Chờ ghép tin chữ rời'):'';
   $('idx').textContent = (im?index+1:0)+' / '+current.images.length;
   $('left').disabled = index===0 && pos<=0;

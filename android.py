@@ -152,7 +152,7 @@ def propose(nodes, w, h):
     return result
 
 
-def alignment_details(old, new):
+def alignment_details(old, new, old_nodes=None, new_nodes=None):
     """Same screen, or evidence that old top is now lower after scrolling back."""
     if old.size != new.size:
         return None
@@ -165,6 +165,36 @@ def alignment_details(old, new):
         return None
     if distance(a, b) < 2.2:
         return dict(state="same", dy=0)
+    if old_nodes and new_nodes:
+        def unique(nodes):
+            grouped={}
+            for n in nodes:
+                if len(n.get("text",""))>8 and n.get("kind") in ("ViewGroup","TextView"):
+                    grouped.setdefault((n["kind"],n["text"]),[]).append(n)
+            return {k:v[0] for k,v in grouped.items() if len(v)==1}
+        left_nodes,right_nodes=unique(old_nodes),unique(new_nodes)
+        old_chat=next((n["box"] for n in old_nodes if n["rid"]=="chatlinelist"),[0,old.height*.155,old.width,old.height*.91])
+        new_chat=next((n["box"] for n in new_nodes if n["rid"]=="chatlinelist"),old_chat)
+        shifts=set()
+        for key,one in left_nodes.items():
+            two=right_nodes.get(key)
+            if not two:continue
+            for edge in (1,3):
+                if (old_chat[1]+2<one["box"][edge]<old_chat[3]-2 and
+                        new_chat[1]+2<two["box"][edge]<new_chat[3]-2):
+                    shifts.add(two["box"][edge]-one["box"][edge])
+        verified=[]
+        for dy in shifts:
+            if not .02*old.height<=dy<=.7*old.height:continue
+            top=int(max(old_chat[1],new_chat[1]-dy))
+            bottom=int(min(old_chat[3],new_chat[3]-dy))
+            if bottom-top<old.height*.2:continue
+            prior=old.crop((5,top,old.width-5,bottom)).convert("L")
+            current=new.crop((5,top+dy,new.width-5,bottom+dy)).convert("L")
+            if ImageStat.Stat(prior).stddev[0]>=12 and distance(prior,current)<6:
+                verified.append(dy)
+        if verified and max(verified)-min(verified)<=3:
+            return dict(state="older",dy=sum(verified)/len(verified))
     scores = []
     for shift in range(12, 158):
         prior = a.crop((0, 0, a.width, a.height-shift))
@@ -247,6 +277,12 @@ class Phone:
         return img, nodes
 
     def scroll(self, title, size):
+        self._scroll(title,size,True)
+
+    def scroll_newer(self,title,size):
+        self._scroll(title,size,False)
+
+    def _scroll(self,title,size,older):
         nodes, w, h = self.inspect(title)
         chats = [n["box"] for n in nodes if n["rid"] == "chatlinelist"]
         if (w, h) != tuple(size) or len(chats) != 1:
@@ -259,6 +295,7 @@ class Phone:
         x = (left+right)//2
         start = top + (bottom-top)*38//100
         end = top + (bottom-top)*53//100
+        if not older:start,end=end,start
         self.call("shell", "input", "swipe", str(x), str(start),
                   str(x), str(end), "1200")
         time.sleep(1.4)

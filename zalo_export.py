@@ -13,6 +13,7 @@ from PIL import Image
 
 import android
 import archive as ar
+import send_date
 
 IMAGE_LABEL = re.compile(r"^\[Hình ảnh\]", re.I | re.M)
 
@@ -71,14 +72,14 @@ def metadata(nodes, source, phone):
         except ValueError:
             pass
     if not day:
-        day = android.message_day(source.get("text",""))
+        day = android.message_day(source.get("text","")) or source.get("_context_day","")
         origin = "message-explicit"
-    if not day and any(s in subtitle.casefold() for s in ("hôm nay","hôm qua")):
-        # Resolve an explicit relative label against the device's local calendar.
-        # Never substitute the computer clock for a missing send time.
+    relative=re.search(r"hôm|ngày\s*trước",subtitle,re.I)
+    backtrack=source.get("_resolve_dates") and re.search(r"thứ|chủ\s*nhật|\bcn\b|\d{1,2}/\d{1,2}",subtitle,re.I)
+    if not day and (relative or backtrack):
         device_day = date.fromisoformat(phone.call("shell","date","+%Y-%m-%d").decode().strip())
-        day = (device_day-timedelta(days=int("hôm qua" in subtitle.casefold()))).isoformat()
-        origin = "viewer-relative-device-date"
+        anchor=source.get("_date_anchor",{})
+        day,origin=send_date.resolve(subtitle,device_day.isoformat(),anchor.get("day",""),anchor.get("at",""))
     return dict(sender=sender,day=day,at=times[0] if len(set(times))==1 else "",
                 note=caption,date_source=origin if day else "unknown",subtitle=subtitle)
 
@@ -101,9 +102,10 @@ def restore(phone,title,run,last):
     matches = []
     for state in states:
         if state.get("scope") == [run,last] and state.get("source"):
-            if metadata(nodes,state["source"],phone) == state.get("info"):
+            actual=metadata(nodes,state.get("active_source",state["source"]),phone)
+            if actual == state.get("active",state.get("info")):
                 matches.append(state)
-    if len(matches) != 1:
+    if not matches:
         raise ValueError("Đang mở trình xem ảnh ngoài bước có thể khôi phục. Quay lại đúng nhóm rồi Quét tiếp.")
     tap(phone,resource(nodes,"home"))
     phone.inspect(title)
@@ -290,6 +292,96 @@ def verify_single(phone,source,info):
         if neighbor["sender"]==info["sender"] and neighbor["subtitle"]==info["subtitle"]:
             return False
     return True
+
+
+def collect_message_photos(phone,title,source,key,scope):
+    """Retrieve the whole adjacent send-time cohort, preserving uncertain grouping."""
+    state=journal(key)
+    if state and state.get("result"):
+        nodes=ui(phone)
+        if resource(nodes,"photo_origin_view",False) is not None:
+            if metadata(nodes,state["active_source"],phone)!=state["active"]:
+                raise ValueError("Ảnh đang mở khác mốc của tin đang lấy.")
+            tap(phone,resource(nodes,"home"))
+        phone.inspect(title)
+        return state["result"]
+    nodes=ui(phone)
+    if resource(nodes,"photo_origin_view",False) is not None:
+        if not state or not state.get("active") or metadata(nodes,state["active_source"],phone)!=state["active"]:
+            raise ValueError("Quay về đúng hội thoại để nối tin đang lấy dở.")
+        tap(phone,resource(nodes,"home"))
+    visible,_,_=phone.inspect(title)
+    found=[n for n in visible if n["box"]==source["box"] and n["text"]==source["text"]]
+    if len(found)!=1 or not IMAGE_LABEL.search(found[0]["text"]):
+        raise ValueError("Tin ảnh nguồn đã đổi. Giữ mốc để đối chiếu.")
+    x,y,r,b=found[0]["box"]
+    phone.call("shell","input","tap",str((x+r)//2),str((y+b)//2))
+    anchor=viewer_info(phone,source)
+    if source.get("_context_at") and source["_context_at"]!=anchor["at"]:
+        raise ValueError("Giờ trình xem không khớp tin ảnh trong hội thoại. Giữ mốc.")
+    label=IMAGE_LABEL.search(source["text"])
+    lines=source["text"][label.end():].splitlines() if label else []
+    tail=lines[0].strip() if lines else ""
+    if tail and re.sub(r"\s+"," ",tail)!=re.sub(r"\s+"," ",anchor["note"]).strip():
+        raise ValueError("Chú thích trình xem không khớp tin ảnh nguồn. Giữ mốc.")
+    if state and state.get("anchor")!=anchor:
+        raise ValueError("Thông tin tin ảnh đã đổi từ lần lấy trước.")
+    state=dict(type="message-photos",scope=scope,source=source,anchor=anchor,
+               active=anchor,active_source=source)
+    journal(key,state)
+    context=dict(text="",_resolve_dates=True,_context_day=anchor["day"],
+                 _date_anchor=dict(day=anchor["day"],at=anchor["at"]))
+    def same(info):
+        return all(info[k]==anchor[k] for k in ("sender","subtitle","at"))
+    first,total=None,None
+    for _ in range(100):
+        moved=move_viewer(phone,-1)
+        total=moved["total"]
+        if moved["index"]==moved["before"]:
+            first=moved["index"];break
+        info=viewer_info(phone,context)
+        state.update(active=info,active_source=context);journal(key,state)
+        if not same(info):
+            back=move_viewer(phone,1)
+            if back["index"]!=moved["before"] or back["total"]!=total:
+                raise ValueError("Chưa trở lại được tin ảnh nguồn.")
+            first=back["index"];break
+    if first is None:
+        raise ValueError("Nhóm cùng thời điểm vượt 100 ảnh. Giữ mốc để kiểm tra.")
+    cohort=hashlib.sha256(json.dumps([scope,total,first,anchor["sender"],anchor["subtitle"]],ensure_ascii=False).encode()).hexdigest()
+    results=[]
+    for position in range(100):
+        info=viewer_info(phone,context)
+        state.update(active=info,active_source=context);journal(key,state)
+        if not same(info):
+            raise ValueError("Ảnh đang mở không thuộc mốc thời gian đang lấy.")
+        result=collect(phone,title,context,"cohort/"+cohort+"/"+str(first+position),
+                       opened=True,stay=True,expected=info,scope=scope)
+        result["image"].update(gallery_index=first+position,gallery_loaded_count=total,
+                               grouping="sender-time-cohort",grouping_uncertain=True)
+        result["image"]["message"]={k:result[k] for k in ("day","at","sender","note","date_source","subtitle")}
+        results.append(result)
+        moved=move_viewer(phone,1)
+        if moved["before"]!=first+position or moved["total"]!=total:
+            raise ValueError("Danh sách ảnh thay đổi trong lúc lấy tin. Giữ mốc.")
+        if moved["index"]==moved["before"]:
+            break
+        neighbor=viewer_info(phone,context)
+        state.update(active=neighbor,active_source=context);journal(key,state)
+        if not same(neighbor):
+            back=move_viewer(phone,-1)
+            if back["index"]!=first+position or back["total"]!=total:
+                raise ValueError("Chưa trở lại được ảnh cuối của tin.")
+            break
+    else:
+        raise ValueError("Nhóm cùng thời điểm vượt 100 ảnh. Giữ các tệp đã lấy.")
+    info=viewer_info(phone,context)
+    result=dict(**anchor,items=results,cohort_id=cohort)
+    state.update(active=info,active_source=context,result=result)
+    journal(key,state)
+    tap(phone,resource(ui(phone),"home"))
+    phone.inspect(title)
+    return result
 
 
 def viewer_info(phone, source):

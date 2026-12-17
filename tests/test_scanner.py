@@ -19,6 +19,19 @@ def node(box, text="", kind="TextView", message="", rid=""):
 
 
 class Scroll(unittest.TestCase):
+    def test_newer_scroll_reveals_bottom_using_live_chat_bounds(self):
+        phone=object.__new__(android.Phone)
+        chat=node([40,200,560,900],rid="chatlinelist")
+        with patch.object(phone,"inspect",return_value=([chat],600,1000)),patch.object(phone,"call") as call,patch.object(android.time,"sleep"):
+            phone.scroll_newer("Test",(600,1000))
+        call.assert_called_once_with("shell","input","swipe","300","571","300","466","1200")
+
+    def test_unique_node_anchor_requires_matching_overlap_pixels(self):
+        old_node=node([40,350,450,450],"[Hình ảnh]Synthetic unique label","ViewGroup")
+        new_node=dict(old_node,box=[40,380,450,480])
+        self.assertEqual(android.alignment_details(viewport(),viewport(30),[old_node],[new_node]),dict(state="older",dy=30))
+        self.assertIsNone(android.alignment_details(viewport(),viewport(-300),[old_node],[new_node]))
+
     def test_slow_short_scroll_uses_live_chat_bounds(self):
         phone = object.__new__(android.Phone)
         chat = node([40, 200, 560, 900], rid="chatlinelist")
@@ -97,6 +110,8 @@ class ExportPhone:
             return b""
         if args[:3] == ("shell","date","+%s"):
             return b"2000000000"
+        if args[:3] == ("shell","date","+%Y-%m-%d"):
+            return b"2025-12-15"
         if args[0] == "shell" and args[1].startswith("content query"):
             if "--projection relative_path:owner_package_name" in args[1]:
                 return b"Row: 0 relative_path=Pictures/Zalo/, owner_package_name=com.zing.zalo"
@@ -179,6 +194,17 @@ class Scanner(unittest.TestCase):
         ze.resource(ns,"action_bar_subtitle").set("text","09:20 Thứ Hai")
         source = dict(phone.source,text="[Hình ảnh]Hẹn 11/12/2025\n09:20")
         self.assertEqual(ze.metadata(ns,source,phone)["day"],"")
+
+    def test_metadata_resolves_relative_days_and_opted_in_weekday(self):
+        phone=ExportPhone();phone.mode="viewer";nodes=ze.ui(phone)
+        subtitle=ze.resource(nodes,"action_bar_subtitle")
+        source=dict(text="",_resolve_dates=True,_date_anchor=dict(day="2025-12-11",at="09:20"))
+        subtitle.set("text","09:20 4 ngày trước")
+        self.assertEqual(ze.metadata(nodes,source,phone)["day"],"2025-12-11")
+        subtitle.set("text","09:20 Thứ Hai")
+        result=ze.metadata(nodes,source,phone)
+        self.assertEqual(result["day"],"2025-12-08")
+        self.assertEqual(result["date_source"],"viewer-weekday-backtracked")
 
     def test_incoming_call_blocks_save_even_if_viewer_nodes_remain_visible(self):
         phone = ExportPhone()
@@ -367,18 +393,33 @@ EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; I
         self.assertEqual(self.data()["total"],3)
         self.assertIsNone(self.data()["runs"][0]["last"])
 
-    def test_history_scan_stops_before_saving_only_one_member_of_a_pair(self):
+    def test_history_scan_collects_both_members_without_operator_count(self):
         phone=self.pair_phone()
         def move(device,direction):
             before=device.page;device.page+=direction
             return dict(before=before,index=device.page,total=45)
         with patch.object(ze,"move_viewer",side_effect=move):
-            with self.assertRaisesRegex(ValueError,"nhiều ảnh"):
-                ar.scan(1,phone,files=True)
-        self.assertEqual(phone.saves,0)
+            result=ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,2)
         self.assertEqual(phone.mode,"chat")
-        self.assertEqual(self.data()["total"],0)
-        self.assertIsNone(self.data()["runs"][0]["last"])
+        self.assertEqual(self.data()["total"],1)
+        self.assertEqual(len(self.data()["items"][0]["images"]),2)
+        self.assertEqual(self.data()["items"][0]["day"],"2025-12-11")
+        self.assertEqual(self.data()["runs"][0]["last"],result["frame"])
+
+    def test_history_pair_retry_after_save_keeps_both_files_without_duplicate_save(self):
+        phone=self.pair_phone();phone.disconnect=True
+        def move(device,direction):
+            before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"USB"):
+                ar.scan(1,phone,files=True)
+            self.assertIsNone(self.data()["runs"][0]["last"])
+            ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,2)
+        self.assertEqual(self.data()["total"],1)
+        self.assertEqual(len(self.data()["items"][0]["images"]),2)
 
     def test_wrong_pair_count_keeps_files_but_does_not_create_order(self):
         phone=self.pair_phone()

@@ -109,7 +109,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
                 raise ValueError("USB photo synthetic")
             return dict(ids=[1001,1002,1003],count=3,reused=False,loaded_boundary=True)
         if endpoint=="photo_start":
-            walk_status.update(key=json.loads(payload)["key"],running=True,count=1,new=1)
+            request=json.loads(payload)
+            walk_status.update(key=request["key"],running=True,count=1,new=1,mode=request.get("mode","viewer"),frames=1)
             return dict(walk_status)
         if endpoint=="photo_status":
             return dict(walk_status)
@@ -136,6 +137,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         page.click("#photoPause")
         page.wait_for_selector("#photoAll:enabled")
         assert "Đã tạm dừng" in page.inner_text("#photoStatus")
+        page.click("#photoBulk")
+        page.wait_for_selector("#photoPause:enabled")
+        assert "1 màn hình" in page.inner_text("#photoStatus")
+        page.click("#photoPause")
+        page.wait_for_selector("#photoBulk:enabled")
     finally:
         app.action=original_action
     page.click("#closeScan")

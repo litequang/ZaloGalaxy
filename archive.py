@@ -204,11 +204,11 @@ def match_observation(previous, guess, dy, old, current, used):
 
 def scan(run, phone, files=False):
     with connect() as db:
-        row = db.execute("""select title,last,photo from runs left join frames
+        row = db.execute("""select title,last,photo,nodes from runs left join frames
                          on runs.last=frames.id where runs.id=?""",(run,)).fetchone()
         if not row:
             raise ValueError("Không tìm thấy phiên.")
-        title, last, prior = row
+        title, last, prior, prior_nodes = row
         locked = db.execute("select title from runs where last is not null limit 1").fetchone()
         if locked and locked[0] != title:
             raise ValueError("Phiên này không thuộc nhóm đã lưu.")
@@ -222,11 +222,12 @@ def scan(run, phone, files=False):
     if prior:
         with Image.open(media_path(prior)) as source:
             old = source.convert("RGB")
-        match = android.alignment_details(old, im)
+        old_nodes=json.loads(prior_nodes)
+        match = android.alignment_details(old, im, old_nodes, nodes)
         if match and match["state"] == "same":
             phone.scroll(title, im.size)
             im, nodes = phone.capture(title)
-            match = android.alignment_details(old, im)
+            match = android.alignment_details(old, im, old_nodes, nodes)
         if not match or match["state"] != "older":
             raise ValueError("Chưa khớp mốc hoặc đã tới đầu nhóm. Tìm lại màn hình mốc rồi bấm Quét tiếp.")
     photo = store(im)
@@ -242,21 +243,34 @@ def scan(run, phone, files=False):
                or len(zalo_export.IMAGE_LABEL.findall(n["text"])) > 1 for n in nodes):
             raise ValueError("Album nhiều ảnh này cần xác minh cách chọn từng ảnh trên Zalo. Giữ mốc, không lấy một ảnh rồi coi là đủ album.")
         used = set()
-        for ordinal, g in enumerate(guesses):
+        date_anchor={}
+        deferred=set()
+        for ordinal in reversed(range(len(guesses))):
+            g=guesses[ordinal]
             existing = match_observation(previous,g,match["dy"],old,im,used) if match else None
             if existing is not None:
                 matched[ordinal] = existing
                 used.add(existing)
+                with connect() as db:
+                    known=db.execute("select day,at from orders where id=?",(existing,)).fetchone()
+                if known["day"]:date_anchor=dict(day=known["day"],at=known["at"])
                 continue
             source = g.get("source")
+            if source and (source["box"][1]<=g["viewport"][1]+2 or source["box"][3]>=g["viewport"][3]-2) and (
+                    source["box"][3]-source["box"][1]<(g["viewport"][3]-g["viewport"][1])*.18):
+                deferred.add(ordinal)
+                if g.get("day"):date_anchor=dict(day=g["day"],at=g.get("at",""))
+                continue
             if not source or not zalo_export.IMAGE_LABEL.search(source["text"]):
                 raise ValueError("Chưa xác minh được vùng ảnh Zalo này. Không thay bằng ảnh chụp màn hình.")
             if len(g["boxes"]) != 1:
                 raise ValueError("Album này chưa có đường chọn từng ảnh đã xác minh. Giữ mốc để kiểm tra.")
             key = hashlib.sha256(json.dumps([run,last,ordinal,source["box"],source["text"]],
                                            ensure_ascii=False).encode()).hexdigest()
-            result = zalo_export.collect(phone,title,source,key,scope=[run,last],verify_cardinality=True)
+            export_source=dict(source,_resolve_dates=True,_context_day=g.get("day",""),_context_at=g.get("at",""),_date_anchor=date_anchor)
+            result = zalo_export.collect_message_photos(phone,title,export_source,key,scope=[run,last])
             prepared[ordinal] = result
+            if result["day"]:date_anchor=dict(day=result["day"],at=result["at"])
         # Returning from every viewer must restore the exact conversation.
         after, after_nodes = phone.capture(title)
         if after_nodes != nodes:
@@ -271,19 +285,25 @@ def scan(run, phone, files=False):
             raise ValueError("Màn hình đã được lưu trong phiên. Kiểm tra mốc.")
         frame = db.execute("insert into frames(run,photo,nodes) values(?,?,?)",
                            (run,photo,json.dumps(nodes,ensure_ascii=False))).lastrowid
-        added, reused, used = 0, 0, set()
+        added, reused, used, cohorts = 0, 0, set(), {}
         for ordinal, g in enumerate(guesses):
+            if files and ordinal in deferred:continue
             order = matched.get(ordinal) if files else (
                 match_observation(previous,g,match["dy"],old,im,used) if match else None)
+            if files and ordinal in prepared:
+                result=prepared[ordinal]
+                g.update({k:result[k] for k in ("day","at","sender","note","date_source")})
+                g["images"]=[item["image"] for item in result["items"]]
+                if order is None:
+                    order=cohorts.get(result["cohort_id"])
             if order is None:
                 if files:
-                    result = prepared[ordinal]
-                    g.update({k:result[k] for k in ("day","at","sender","note","date_source")})
-                    images = [result["image"]]
+                    images = g["images"]
                 else:
                     images = [dict(name=store(im.crop(box)),kind="crop") for box in g["boxes"]]
                 g.update(images=images or [dict(name=photo,kind="screen")],draft=True)
                 order = save(db,g,frame)
+                if files:cohorts[prepared[ordinal]["cohort_id"]]=order
                 added += 1
             else:
                 reused += 1
@@ -301,7 +321,7 @@ def scan(run, phone, files=False):
             db.execute("insert into observations(frame,ordinal,order_id,payload) values(?,?,?,?)",
                        (frame,ordinal,order,json.dumps(g,ensure_ascii=False)))
         db.execute("update runs set last=? where id=?",(frame,run))
-        return dict(frame=frame,photo=photo,count=added,reused=reused)
+        return dict(frame=frame,photo=photo,count=added,reused=reused,deferred=len(deferred) if files else 0)
 
 
 def query(db, params):

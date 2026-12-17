@@ -17,7 +17,7 @@ def journal_key(key):
 def pending(title):
     with ar.connect() as db:
         rows=db.execute("select key,payload from exports where key like 'photo-walk/%'").fetchall()
-    return [dict(key=row["key"].split("/",1)[1],source=s["source"],mode="walk")
+    return [dict(key=row["key"].split("/",1)[1],source=s["source"],mode="walk",scan_mode=s.get("mode","viewer"))
             for row in rows for s in [json.loads(row["payload"])]
             if s.get("title")==title and s.get("phase")!="boundary"]
 
@@ -114,6 +114,48 @@ def step(phone,title,source,key):
     return current
 
 
+def conversation_step(phone,title,source,key):
+    key=journal_key(key)
+    state=ze.journal(key)
+    if state is None:
+        for attempt in range(6):
+            nodes,w,h=phone.inspect(title)
+            proposals=android.propose(nodes,w,h)
+            clipped=[g for g in proposals if g.get("source") and
+                     g["source"]["box"][3]>=g["viewport"][3]-2 and
+                     g["source"]["box"][3]-g["source"]["box"][1]<(g["viewport"][3]-g["viewport"][1])*.18]
+            if not clipped:break
+            if attempt==5 or not hasattr(phone,"scroll_newer"):
+                raise ValueError("Tin ảnh bắt đầu bị cắt ở mép dưới. Cuộn để thấy ảnh rõ hơn rồi chạy tiếp.")
+            phone.scroll_newer(title,(w,h))
+        with ar.connect() as db:
+            locked=db.execute("select title from runs where last is not null limit 1").fetchone()
+            if locked and locked[0]!=title:
+                raise ValueError("Kho không thuộc nhóm đang mở.")
+            run=db.execute("insert into runs(title) values(?)",(title,)).lastrowid
+        state=dict(type="photo-walk",mode="conversation",title=title,source=source,run=run,
+                   phase="advance",records={},new=0,reused=0,frames=0)
+        ze.journal(key,state)
+    if state["title"]!=title or state["source"]!=source or state.get("mode")!="conversation":
+        raise ValueError("Phiên hội thoại không khớp nguồn đã chọn.")
+    result=ar.scan(state["run"],phone,files=True)
+    with ar.connect() as db:
+        rows=db.execute("select distinct orders.id,orders.day,orders.images from orders join observations "
+                        "on orders.id=observations.order_id join frames on frames.id=observations.frame "
+                        "where frames.run=? and frames.id>?",(state["run"],state.get("synced_frame",0))).fetchall()
+        frames=db.execute("select count(*) from frames where run=?",(state["run"],)).fetchone()[0]
+        observations=db.execute("select count(*) from observations join frames on frames.id=observations.frame where frames.run=?",(state["run"],)).fetchone()[0]
+    for row in rows:
+        for i,image in enumerate(json.loads(row["images"])):
+            state["records"][str(row["id"])+"/"+str(i)]=dict(id=row["id"],missing_day=not bool(row["day"]))
+    state["new"]=len({r["id"] for r in state["records"].values()})
+    state["reused"]=observations-state["new"]
+    state["frames"]=frames
+    state["synced_frame"]=result["frame"]
+    ze.journal(key,state)
+    return state
+
+
 class Job:
     def __init__(self,device_lock):
         self.device_lock=device_lock
@@ -122,6 +164,8 @@ class Job:
         self.key=None
         self.running=False
         self.error=""
+        self.mode="viewer"
+        self.max_steps=None
 
     def snapshot(self):
         with self.lock:
@@ -131,10 +175,18 @@ class Job:
                     count=len(state.get("records",{})) if state else 0,
                     new=state.get("new",0) if state else 0,reused=state.get("reused",0) if state else 0,
                     missing_day=sum(r["missing_day"] for r in state.get("records",{}).values()) if state else 0,
+                    mode=state.get("mode","viewer") if state else self.mode,
+                    frames=state.get("frames",0) if state else 0,
                     boundary=bool(state and state["phase"]=="boundary"))
 
-    def start(self,title,source,key):
+    def start(self,title,source,key,mode="viewer",max_steps=None):
         journal_key(key)
+        state=ze.journal(journal_key(key))
+        mode=state.get("mode",mode) if state else mode
+        if mode not in ("viewer","conversation"):
+            raise ValueError("Chế độ quét không hợp lệ.")
+        if max_steps is not None and (not isinstance(max_steps,int) or not 1<=max_steps<=3):
+            raise ValueError("Giới hạn kiểm tra phải từ 1 đến 3 bước.")
         if not title or len(title)>200:
             raise ValueError("Nhập đúng tên nhóm trước khi lấy ảnh.")
         with self.lock:
@@ -143,6 +195,8 @@ class Job:
             if not self.device_lock.acquire(False):
                 raise ValueError("Một thao tác khác đang dùng điện thoại.")
             self.key,self.running,self.error=key,True,""
+            self.mode=mode
+            self.max_steps=max_steps
             self.stop.clear()
         threading.Thread(target=self.run,args=(title,source,key),daemon=True).start()
         return self.snapshot()
@@ -150,9 +204,11 @@ class Job:
     def run(self,title,source,key):
         try:
             phone=android.Phone()
+            completed=0
             while not self.stop.is_set():
-                state=step(phone,title,source,key)
-                if state["phase"]=="boundary":
+                state=(conversation_step if self.mode=="conversation" else step)(phone,title,source,key)
+                completed+=1
+                if state["phase"]=="boundary" or (self.max_steps is not None and completed>=self.max_steps):
                     break
         except Exception as exc:
             with self.lock:

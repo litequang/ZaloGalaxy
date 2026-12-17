@@ -1,5 +1,7 @@
 # ZaloGalaxy · Kho lệnh in
 
+**Bản đang làm trên nhánh `wip/conversation-bulk-dates`: chưa sẵn sàng quét cả năm.** Đã dừng ứng dụng để chủ máy tắt máy. Phiên lướt ảnh cũ giữ mốc 6 vị trí; chế độ hội thoại mới chưa hoàn tất thử 3 màn hình trên điện thoại. Xem bàn giao cuối PROJECT_MAP.md trước khi tiếp tục.
+
 Ứng dụng tra cứu cục bộ cho một nhóm sản xuất. Chọn ngày để xem lưới ảnh, gõ từ khóa không dấu hoặc mở đoạn hội thoại quanh ảnh. Có thể dùng kho khi đã rút cáp.
 
 **Bản thử nghiệm trên Windows.** Trình quét đã lấy được tệp ảnh bằng giao diện Zalo thật: mở ảnh, yêu cầu HD nếu có, bấm Lưu rồi đọc đúng tệp mới qua ADB. Không gọi tệp này là ảnh gốc của người gửi khi chưa có căn cứ. Ảnh chụp chỉ dùng làm mốc và đối chiếu nguồn; nút quét không dùng ảnh chụp thay tệp thiết kế. Chưa đủ điều kiện quét cả năm: còn cần nối các đoạn lịch sử, kiểm chứng phục hồi thực tế và ngày đầy đủ.

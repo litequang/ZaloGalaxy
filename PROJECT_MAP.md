@@ -1,5 +1,7 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
+**Bàn giao tắt máy: bản đang làm ở `wip/conversation-bulk-dates`, chưa sẵn sàng quét toàn bộ lịch sử.** Phiên lướt ảnh cũ giữ mốc 6 vị trí. Chế độ hội thoại mới dừng trước màn hình đầu vì chưa xác minh được nhóm và ô chat. Kiểm thử giả lập đạt không chứng minh đã lấy đủ dữ liệu thật.
+
 **Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm mẫu 2 ảnh và lượt lướt 3 ảnh độc lập kèm giờ/chú thích. Hướng chính mới là lấy từng ảnh từ trình xem mở qua hội thoại, không chờ đếm album; giữ thời gian và chú thích, ghép tin chữ rời sau. Chưa quét cả năm; ngày đầy đủ còn thiếu ở một số ảnh. Không coi bản nháp là lệnh đã xác nhận.
 
 **Mẫu nhiều ảnh đã đạt:** đã lấy đủ 2 tệp theo số lượng chủ máy xác nhận, giữ thứ tự bằng chỉ số pager Android, lưu chung một bản nháp kèm ngày/giờ/người gửi và tin liên quan. Chưa tự suy số ảnh của mọi album khi quét hàng loạt.
@@ -114,3 +116,13 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - Mẫu 2 ảnh thực tế đã lấy và ghi thành một bản nháp: 2 tệp từ Zalo, thứ tự 1–2, đủ ngày và giờ, kèm 2 ứng viên tin nhắn liên quan. Không thay đổi các mốc quét trước. Toàn kho hiện có 4 ảnh từ tệp; dữ liệu và chỉ số trang thật chỉ ở máy Windows. Chỉ xác nhận đã lấy đúng mẫu 2 ảnh do chủ máy chỉ định, chưa khẳng định tự nhận diện album bất kỳ.
 - Thêm UI Thử lấy một tin nhiều ảnh, chọn nguồn/số lượng, giữ key khi thử lại, lấy lại mẫu đang dở. Có thể điều chỉnh số lượng chưa hoàn tất mà không xóa tệp cũ. Quét lịch sử hiện kiểm tra ảnh kề và dừng khi gặp nhóm cùng người gửi/nhãn thời gian chưa rõ số lượng. Hạn chế còn lại: chưa có ID album độc lập; các tin riêng cùng phút có thể cần đối chiếu thủ công; lắng nghe sự kiện pager làm lượt thử chậm hơn; chưa vượt qua phép thử 3 màn hình/quét cả năm.
 - Kiểm tra giai đoạn mẫu 2 ảnh: 31 unittest đạt, node --check đạt, Edge browser smoke đạt (thêm chọn tin mẫu và giữ key sau lỗi USB). Tệp thật đã đối chiếu SHA-256/kích thước và thứ tự 1–2; bằng chứng có cả before/after, đủ ngày giờ. Kiểm thử giả lập gồm hai trang byte giống hệt vẫn giữ hai vị trí, sửa số lượng chưa hoàn tất không tải lại, và chặn quét lịch sử trước khi chỉ lấy một thành viên của cặp.
+
+### Bàn giao bản quét hội thoại và quy đổi ngày đang phát triển
+
+- Worker và ứng dụng đã dừng. SQLite quick_check đạt; đã sao lưu DB cục bộ vào backups. Kho, ảnh, key phiên và nhật ký thiết bị ở ngoài Git; không đặt lại mốc cũ. Mã được lưu trên nhánh `wip/conversation-bulk-dates` để tiếp tục, chưa nghiệm thu chạy hàng loạt.
+- `send_date.py` xử lý ngày đầy đủ, Hôm nay/qua/kia, N ngày trước, thứ và ngày thiếu năm. Giữ nhãn gốc và nguồn quy đổi. Chế độ hội thoại bật truy ngược theo mốc ngày/giờ; nhãn thứ vẫn có thể mơ hồ khi cách nhiều tuần. Chưa điền lại ngày dữ liệu đã nhập.
+- `zalo_export.collect_message_photos` lấy các trang kề cùng người gửi/nhãn thời gian, giữ thứ tự và metadata từng tệp; đối chiếu giờ/chú thích nguồn trước khi Lưu. Đây là nhóm nháp có cờ không chắc chắn: tin riêng cùng phút có thể bị gộp, chưa có ID album gốc.
+- `archive.scan` giữ tin trước/sau, xử lý từ mới về cũ để truyền mốc ngày, hoãn ảnh quá sát mép và tái dùng nhóm trang trong một màn hình. `android.alignment_details` thêm neo node duy nhất kèm đối chiếu pixel cho bước cuộn ngắn.
+- `photo_walk.conversation_step` và Job giữ run/mốc theo màn hình, có giới hạn thử nội bộ tối đa 3 bước. UI thêm Quét hàng loạt từ hội thoại, còn đang phát triển. Chế độ lướt ảnh cũ chỉ đến đầu tập pager đang nạp, không xác nhận hết lịch sử.
+- Kiểm chứng gần nhất: 56 unittest, JavaScript syntax và Edge browser smoke đạt. Thử hội thoại mới trên điện thoại ghi được 0 màn hình, dừng tại xác minh nhóm/ô chat. Chưa kiểm chứng đầy đủ quét 3 màn hình, phục hồi mất USB giữa chuyển trang trong nhóm mới, điểm cuối lịch sử hay độ thiếu/trùng một ngày thật.
+- Tiếp theo: mở Start.cmd, đọc đủ tài liệu, dùng key/checkpoint cục bộ đang có. Xác minh đúng hội thoại, thử 1 rồi 3 màn hình, đối chiếu tệp/ngày/giờ/chú thích và nhóm ảnh. Thử pause, rút cáp trước/sau Lưu và quét tiếp trước khi mở rộng. Lấy tin chữ riêng và ghép theo thời gian chưa hoàn thiện; hiện giữ ngữ cảnh quanh ảnh. Chưa mở quét cả năm.

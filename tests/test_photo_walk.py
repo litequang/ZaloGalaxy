@@ -98,6 +98,38 @@ class Walk(unittest.TestCase):
         call.assert_not_called()
         self.assertEqual(self.data()["total"],0)
 
+    def test_conversation_mode_uses_existing_scan_and_resumes_same_run(self):
+        phone=self.phone(); calls=[]
+        def scan(run,device,files):
+            calls.append(run)
+            with ar.connect() as db:
+                photo=ar.store(archive_fixture.viewport(len(calls)*100))
+                frame=db.execute("insert into frames(run,photo,nodes) values(?,?,?)",(run,photo,"[]")).lastrowid
+                db.execute("update runs set last=? where id=?",(frame,run))
+            return dict(frame=frame,count=0,reused=0)
+        with patch.object(ar,"scan",side_effect=scan):
+            first=walk.conversation_step(phone,"Test",dict(kind="conversation"),"4"*32)
+            again=walk.conversation_step(phone,"Test",dict(kind="conversation"),"4"*32)
+        self.assertEqual(first["run"],again["run"])
+        self.assertEqual(calls,[first["run"],first["run"]])
+        self.assertEqual(again["frames"],2)
+        self.assertEqual(again["mode"],"conversation")
+
+    def test_background_trial_limit_stops_without_losing_resume_key(self):
+        lock=threading.Lock();job=walk.Job(lock);finished=threading.Event();calls=[]
+        original=job.run
+        def run(*args):
+            try:original(*args)
+            finally:finished.set()
+        def scan(*args):
+            calls.append(args);return dict(phase="advance")
+        with patch.object(walk.android,"Phone",return_value=object()),patch.object(walk,"conversation_step",side_effect=scan),patch.object(job,"run",side_effect=run):
+            job.start("Test",dict(kind="conversation"),"5"*32,mode="conversation",max_steps=3)
+            self.assertTrue(finished.wait(3))
+        self.assertEqual(len(calls),3)
+        self.assertEqual(job.snapshot()["key"],"5"*32)
+        self.assertFalse(lock.locked())
+
     def test_background_pause_finishes_one_image_and_releases_device(self):
         lock=threading.Lock(); job=walk.Job(lock)
         entered=threading.Event(); release=threading.Event(); finished=threading.Event(); calls=[]

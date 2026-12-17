@@ -24,7 +24,7 @@ def action(endpoint, payload):
         return dict(name=ar.store(payload),kind="file")
     data = json.loads(payload)
     if endpoint=="photo_start":
-        return photo_job.start(data.get("title","").strip(),data["source"],data["key"])
+        return photo_job.start(data.get("title","").strip(),data["source"],data["key"],data.get("mode","viewer"),data.get("max_steps"))
     if endpoint=="photo_pause":
         return photo_job.pause()
     if endpoint=="photo_status":
