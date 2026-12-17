@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>ZaloGalaxy · Kho lệnh in</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body><header><div class="bar">
+<div class="brand"><svg viewBox="0 0 40 40" width="37" height="37" fill="none" aria-hidden="true"><rect width="40" height="40" fill="#155849" rx="11"/><path d="M9 13l11-6 11 6-11 6z" fill="#d3fca2"/><path d="M9 20l11 6 11-6M9 27l11 6 11-6" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ZaloGalaxy</div>
+<nav><button id="all" class="active">Kho lệnh</button><button id="draft">Cần kiểm tra <b id="badge">0</b></button><button id="sessions">Phiên quét</button></nav>
+<span class="local">● &nbsp; Lưu trên máy</span></div></header>
+<main>
+<div class="row top"><div><small>TRA CỨU SẢN XUẤT</small><h1 id="heading">Lịch sử lệnh in</h1></div>
+<div class="row"><button id="add">＋ Nhập ảnh</button><button id="scan" class="primary">Quét từ Android</button></div></div>
+<section id="panel" hidden>
+<div class="row wrap"><h2>Quét hội thoại</h2><span class="tag">Thử nghiệm · Chỉ lưu ảnh màn hình</span><button id="closeScan" class="right">Đóng</button></div>
+<p>Kết nối USB, mở nhóm Zalo ở vị trí cần lấy, đóng bàn phím và ẩn thông báo. Giữ màn hình sáng, không chạm điện thoại trong khi quét.</p>
+<div class="row wrap"><label>Phiên<select id="run"></select></label><label id="titleBox">Tên nhóm hiển thị<input id="group" placeholder="Nhập chính xác tên nhóm"></label>
+<label>Số màn hình<select id="limit"><option>1</option><option>3</option><option>10</option><option>30</option><option>100</option></select></label>
+<button class="primary" id="go">Bắt đầu</button><button id="pause" disabled>Tạm dừng</button><button id="only">Xem phiên này</button></div>
+<div class="row status"><a id="anchor" target="_blank" rel="noreferrer" hidden><img id="checkpoint" alt="Mốc cuối"></a><div><strong id="progress"></strong><p id="detail" role="status"></p></div></div>
+</section>
+<section class="filters row wrap">
+<div class="row dates"><button id="prev" title="Ngày trước">‹</button>
+<input type="date" id="from" aria-label="Từ ngày"><span>–</span><input type="date" id="to" aria-label="Đến ngày">
+<button id="next" title="Ngày sau">›</button></div>
+<input id="q" type="search" placeholder="Tìm nội dung in, người gửi, @tên…" aria-label="Tìm lệnh">
+<button id="reset">Bỏ lọc</button><select id="cols" aria-label="Số cột"><option value="3">3 cột</option><option value="4" selected>4 cột</option><option value="5">5 cột</option><option value="6">6 cột</option></select></section>
+<div class="row count"><strong id="total"></strong><span id="sub"></span></div>
+<div id="grid"></div>
+<div id="empty" hidden><div class="paper"><i></i><i></i><i></i></div><h2 id="emptyTitle">Thêm lệnh in đầu tiên</h2><p id="message"></p><button id="first" class="primary">Chọn ảnh từ máy</button></div>
+<div class="row paging"><button id="back">← Trang trước</button><span id="page"></span><button id="more">Trang sau →</button></div>
+</main>
+<dialog id="viewer"><div class="modal"><div class="stage"><div id="canvas"><img id="large" alt="Ảnh lệnh in" hidden><span id="prompt">Chọn một hoặc nhiều ảnh cho cùng lệnh</span></div>
+<div class="row controls"><button id="left">←</button><span id="idx"></span><button id="right">→</button><button id="zoomOut">−</button><button id="fit">Vừa</button><button id="zoomIn">＋</button><button id="copyImage">Chép ảnh</button><a id="download" download>Tải</a></div></div>
+<aside><div class="row"><h2 id="editTitle">Chi tiết lệnh</h2><button class="right" id="close" aria-label="Đóng">✕</button></div>
+<div id="strip"></div><div class="row wrap"><button id="pick">＋ Thêm ảnh</button><button id="remove">Gỡ ảnh đang xem</button></div>
+<input type="file" accept="image/png,image/jpeg,image/webp" multiple id="files" hidden>
+<p id="quality"></p>
+<div class="row"><label>Ngày gửi<input type="date" id="day"></label><label>Giờ gửi<input type="time" id="at"></label></div>
+<label>Người gửi<input id="sender" placeholder="Chưa xác định"></label>
+<label>Nội dung in<textarea id="note" rows="4" placeholder="Tin nhắn kèm ảnh, trước hoặc sau ảnh"></textarea></label>
+<div class="row wrap"><button id="copy">Chép nội dung</button><button id="source">Xem hội thoại</button></div>
+<div id="context" hidden></div>
+<label class="row check"><input type="checkbox" id="verify">Cần kiểm tra lại</label>
+<button class="primary" id="save">Lưu lệnh</button><p id="feedback" role="status"></p></aside></div></dialog>
+<div id="toast" hidden role="status"></div>
+</body></html>

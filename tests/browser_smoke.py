@@ -1,0 +1,65 @@
+"""Optional, uses locally installed Playwright and Chromium. Synthetic data only."""
+import sys
+import tempfile
+import threading
+import os
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from playwright.sync_api import sync_playwright
+from test_archive import viewport
+import app
+import archive as ar
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+    ar.ROOT = Path(tmp)
+    srv = app.server()
+    threading.Thread(target=srv.serve_forever,daemon=True).start()
+    browser = p.chromium.launch(channel="msedge") if os.name=="nt" else p.chromium.launch()
+    page = browser.new_page(viewport={"width":1280,"height":800})
+    errors=[]
+    page.on("pageerror",lambda exc: errors.append(str(exc)))
+    page.set_default_timeout(5000)
+    page.goto("http://127.0.0.1:%d%s"%(srv.server_port,app.PREFIX))
+    page.wait_for_selector("#empty:visible")
+    page.click("#first")
+    paths = []
+    for i in [0,300]:
+        file = Path(tmp)/("%d.png"%i)
+        viewport(i).save(file)
+        paths.append(str(file))
+    page.set_input_files("#files",paths)
+    page.wait_for_selector("#strip button:nth-child(2)")
+    page.fill("#note","Mực đỏ <a> kiểm tra")
+    page.fill("#day","2025-07-19")
+    page.fill("#at","09:35")
+    page.click("#save")
+    page.wait_for_selector(".card")
+    page.fill("#q","muc do")
+    page.wait_for_timeout(400)
+    assert page.locator(".note").inner_text().startswith("Mực đỏ <a>")
+    page.click("#scan")
+    page.fill("#group","Test")
+    from unittest.mock import Mock
+    app.android.Phone = Mock(side_effect=ValueError("USB test"))
+    page.click("#go")
+    page.wait_for_selector("#go:enabled")
+    page.click("#closeScan")
+    page.click("#all")
+    page.click(".card")
+    page.keyboard.press("ArrowRight")
+    assert page.inner_text("#idx")=="2 / 2"
+    page.click("#close")
+    page.click("#next")
+    page.wait_for_selector("#empty:visible")
+    page.click("#prev")
+    page.wait_for_selector(".card")
+    page.reload()
+    page.wait_for_selector(".card")
+    assert page.inner_text(".meta").startswith("09:35")
+    if len(sys.argv)>1:
+        page.screenshot(path=sys.argv[1])
+    assert not errors, errors
+    browser.close()
+    srv.shutdown()
+    srv.server_close()
+    print("Browser smoke passed")
