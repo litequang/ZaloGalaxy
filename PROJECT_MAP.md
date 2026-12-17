@@ -1,6 +1,6 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
-**Đang kiểm chứng lấy ảnh từ hội thoại trên nhánh `wip/conversation-bulk-dates`.** Đã ghi màn hình thật đầu tiên với 2 tệp đủ ngày/giờ; đang nối cùng phiên để thử liên tiếp. Phiên lướt ảnh cũ giữ mốc 6 vị trí. Chưa xác nhận đã quét đủ lịch sử cả năm; xem cập nhật cuối tài liệu.
+**Chế độ lấy ảnh từ hội thoại đã thử thực tế 4 màn hình, 4 tệp.** Đã thử tạm dừng, mở lại ứng dụng và khôi phục kết nối ADB rồi nối cùng mốc. Lần kiểm tra gần nhất đã bật chạy liên tục. Phiên lướt ảnh cũ giữ mốc 6 vị trí. Chưa xác nhận đã quét đủ lịch sử cả năm; xem kết quả và giới hạn cuối tài liệu.
 
 **Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm mẫu 2 ảnh và lượt lướt 3 ảnh độc lập kèm giờ/chú thích. Hướng chính mới là lấy từng ảnh từ trình xem mở qua hội thoại, không chờ đếm album; giữ thời gian và chú thích, ghép tin chữ rời sau. Chưa quét cả năm; ngày đầy đủ còn thiếu ở một số ảnh. Không coi bản nháp là lệnh đã xác nhận.
 
@@ -136,3 +136,11 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - Mốc ngày được lưu cùng transaction của màn hình trong exports tiền tố date-anchor/, kể cả màn hình không có ảnh. Ảnh mới giữ date_resolution gồm lịch điện thoại đã chụp tại lúc lấy, mốc truy ngược, ngày ngữ cảnh và nguồn quy đổi. Cải thiện nguồn quy đổi không làm tải lại cùng tệp nếu ngày/giờ/người gửi/chú thích/nhãn gốc vẫn khớp; ngày thay đổi vẫn bị chặn.
 - Thử thật mới đã ghi 1 màn hình, 2 tệp đủ ngày/giờ; tệp thứ ba đã lưu trong nhật ký. Lần tiếp theo dừng ở bước quay lại ảnh cuối sau khi đã thấy ranh thời gian. Đã bỏ cử chỉ quay lại thừa, đóng trình xem qua nút home đã xác minh; đang thử lại cùng phiên để dùng lại tệp dở. Không đặt lại dữ liệu hoặc mốc.
 - Kiểm tra mã mới: 63 unittest đạt, node --check web/app.js đạt, Edge browser smoke đạt. Bổ sung hồi quy pause giữa cặp ảnh, pending_files, nối cùng run, mở lại giao diện chọn lại đúng key, bảo toàn mốc ngày qua màn hình chữ, nguồn ngày quy đổi và không quay lại ảnh cuối thừa. Vẫn cần đo mất cáp vật lý có kiểm soát và độ thiếu/trùng trên một ngày thật.
+
+### Kết quả kiểm chứng và bật lấy liên tục
+
+- Sau sửa đã vượt qua 3 màn hình: 4 ảnh, 4 bản nháp, đủ giờ/chú thích; ngày được truy ngược từ nhãn thứ và còn cần đối chiếu. Tạm dừng thực tế dừng worker không báo lỗi, giữ mốc 3 màn hình/4 ảnh, không còn tệp chờ.
+- Thử ngắt/kết nối lại transport bằng adb reconnect khi worker đã dừng. Thiết bị chưa hiện lại sau thời gian chờ; khởi động lại riêng ADB server trên PC khôi phục kết nối. Không thao tác cuộc gọi, không sửa dữ liệu Zalo. Đây là thử transport phần mềm, chưa thay phép rút cáp vật lý trong lúc đang Lưu.
+- Bật lại cùng key/run với chế độ liên tục, không giới hạn bước. Sau khôi phục ADB đã ghi màn hình thứ 4: vẫn 4 ảnh, tổng 5 lần nhận ra ảnh trong phần chồng lấp để dùng lại, không tạo thêm bản nháp cho các lần này. Cả 4 tệp đối chiếu SHA-256 đạt, đủ giờ/chú thích/nhãn gửi gốc, đều đã yêu cầu HD; không khẳng định là tệp gốc người gửi. Không có ảnh chụp thay tệp trong lượt mới.
+- Edge kiểm tra ứng dụng thật thấy điều khiển mới, tiến độ chạy và nút dừng hoạt động, không có lỗi JavaScript; không đưa ảnh hoặc nội dung khách lên repo. Mã và tài liệu được đồng bộ về main sau 63 unittest, kiểm tra cú pháp JavaScript và Edge smoke đạt.
+- Tại lần bàn giao này ứng dụng đang chạy nền trên PC và lấy tiếp về tin cũ trong đúng nhóm. Giữ Python, USB và màn hình điện thoại hoạt động. Tạm dừng lấy ảnh trước khi tắt máy. Mất kết nối, lệch mốc, ảnh không xác minh được hoặc không cuộn thêm được sẽ dừng giữ mốc; chưa xác nhận điểm cuối toàn bộ lịch sử, độ đầy đủ cả ngày hay tin chữ riêng/ghép thời gian tự động. Ngày truy ngược và nhóm cùng phút vẫn là nháp có độ không chắc chắn.

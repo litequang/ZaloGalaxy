@@ -1,6 +1,6 @@
 # ZaloGalaxy · Kho lệnh in
 
-**Lấy ảnh thật từ hội thoại trên Windows.** Mã mới ở nhánh `wip/conversation-bulk-dates`. Chọn thử 1/3 màn hình trước khi chạy liên tục; kết quả thử thiết bị và phần chưa kiểm chứng được cập nhật cuối PROJECT_MAP.md. Chưa xác nhận đã lấy đủ lịch sử cả năm.
+**Lấy ảnh thật từ hội thoại trên Windows.** Đã thử 4 màn hình với 4 tệp, tạm dừng/lấy tiếp và khôi phục kết nối ADB. Chọn thử 1/3 màn hình trước khi chạy liên tục; kết quả thiết bị và phần chưa kiểm chứng được cập nhật cuối PROJECT_MAP.md. Chưa xác nhận đã lấy đủ lịch sử cả năm.
 
 Ứng dụng tra cứu cục bộ cho một nhóm sản xuất. Chọn ngày để xem lưới ảnh, gõ từ khóa không dấu hoặc mở đoạn hội thoại quanh ảnh. Có thể dùng kho khi đã rút cáp.
 
