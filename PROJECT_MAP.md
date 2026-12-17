@@ -1,10 +1,10 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
-**Bổ sung khảo sát thư mục nhóm:** đã thấy `files/zalo/picture/group/group_<mã số>` và đọc metadata đầy đủ 44.245 tệp trong 359 nhánh. Một ảnh thuộc hội thoại sản xuất đã xác minh tạo dấu truy cập ở một nhánh ứng viên; tệp mẫu là JXL đọc được 1074×2340 sau khi cài bộ đọc nghiên cứu cục bộ. Chưa chứng minh mã nhánh của nhóm sản xuất hoặc phạm vi HD. Chủ máy đã gửi ảnh thử thay thao tác gửi của AI; chưa xác định được tệp trắng trong cache. `uiautomator dump` hiện thoát 137 dù ADB còn kết nối, nên dừng điều hướng và chưa copy cả nhánh. Xem phần bổ sung đầu [báo cáo](docs/BULK_IMPORT_RESEARCH.md). Bộ quét/schema/checkpoint cũ không thay đổi; bộ đọc JXL chưa được tích hợp vào app.
+**Bulk Import giai đoạn 1: đã xác minh một nhánh cache của nhóm và chép thử trực tiếp.** Hai tệp JXL được Zalo đọc khi lướt ảnh, cùng nhánh, khớp kích thước và pixel với hai ảnh xuất từ trình xem đã mở qua đúng hội thoại. Nhánh có 10.690 tệp, khoảng 1,49 GB tại lúc lập manifest. Đã chép mẫu 10 tệp/1,70 MB, dừng sau 2 rồi nối đủ 10 trong khoảng 3,36 giây; chạy lại dùng đủ 10 tệp cũ, không chép lại. Chưa copy toàn nhánh, chưa xác nhận đủ lịch sử/HD hoặc gắn ngày gửi cho mọi tệp. Xem [báo cáo và cách lặp thử](docs/BULK_IMPORT_RESEARCH.md).
 
-Kiểm chứng sau phép thử: toàn bộ hàng trong 5 bảng kho khớp bản sao trước khảo sát; SQLite quick_check đạt. 63 unittest, kiểm tra cú pháp JavaScript và Edge smoke đều đạt. Worker vẫn tạm dừng; không gửi thêm ảnh sau khi chủ máy báo đã gửi thay.
+**Giữ nguyên app và kho hiện tại.** `bulk_probe.py` là công cụ khảo sát riêng, giới hạn 1–20 tệp, manifest phải có hai mẫu đối chiếu và khớp thiết bị/nhóm. Kho thô và tiến độ ở ngoài Git; không đổi schema, orders hoặc checkpoint cũ. Bộ đọc UI dự phòng trong `tools/android` giải quyết NUL làm `uiautomator dump` lỗi 137; chỉ dùng ở công cụ khảo sát, chưa nối vào worker/giao diện app. Ảnh trắng chủ máy gửi đã xác minh trong chính nhóm sản xuất; không gửi thêm ảnh. Ứng dụng vẫn giữ worker tạm dừng ở 11 màn hình/6 vị trí ảnh.
 
-**Đã khảo sát Bulk Import giai đoạn 1; chưa đổi kiến trúc.** Worker hiện tạm dừng tại 11 màn hình/6 vị trí ảnh để bảo toàn mốc nghiên cứu. Copy 6 tệp đã xuất mất khoảng 0,25 giây, nhưng chưa có nguồn HD toàn lịch sử gắn đúng nhóm và chưa thể tự ghép pHash từ ô tin gộp. Xem [báo cáo Bulk Import](docs/BULK_IMPORT_RESEARCH.md). Chưa xác nhận đã lấy đủ lịch sử cả năm.
+Kiểm chứng cuối lượt: 70 unittest, `node --check web/app.js`, Edge smoke đạt. Toàn bộ hàng của runs/frames/orders/observations/exports khớp bản sao trước khảo sát, SQLite quick_check đạt. CLI công khai chạy lại mẫu dùng đủ 10 tệp cũ; 10 mục vẫn để trống ngày gửi, không tự ghép tin. Không bật đồng thời công cụ khảo sát và worker.
 
 **Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm mẫu 2 ảnh và lượt lướt 3 ảnh độc lập kèm giờ/chú thích. Hướng chính mới là lấy từng ảnh từ trình xem mở qua hội thoại, không chờ đếm album; giữ thời gian và chú thích, ghép tin chữ rời sau. Chưa quét cả năm; ngày đầy đủ còn thiếu ở một số ảnh. Không coi bản nháp là lệnh đã xác nhận.
 
@@ -24,6 +24,8 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | Điểm vào | Trách nhiệm | Khi nào sửa |
 |---|---|---|
 | Start.cmd, requirements.txt | Môi trường Python Windows, Pillow | Cài đặt và khởi chạy |
+| bulk_probe.py; tests/test_bulk_probe.py | Thử copy thô 1–20 tệp từ manifest nhóm đã đối chiếu hai mẫu; kiểm tra thiết bị, nhóm, size/mtime, hash, ảnh giải mã được; tiến độ riêng, không suy ngày gửi | Khảo sát cache và thử pause/retry, chưa phải importer UI toàn lịch sử |
+| tools/android/ZgUiDump.java, build_ui_helper.py, ui_dump.py; tests/test_ui_helper.py | Bộ đọc UI tùy chọn qua quyền ADB hiện có; XML hợp lệ, giữ mã UTF-16 gốc khi thay ký tự lỗi; nhập chỉ ô tìm kiếm Zalo; build JDK/D8 ngoài Git | NUL trong nhãn UI làm công cụ hệ thống dừng; không cài hoặc sửa APK |
 | app.py | HTTP trên 127.0.0.1, token phiên ngẫu nhiên, kiểm tra Origin, khóa ADB trong tiến trình | API hoặc bảo vệ cục bộ |
 | android.py · Phone, parse | ADB, xác minh đúng tiêu đề nhóm và ô chat, lọc node, chụp và cuộn | Khác biệt phiên bản Android hoặc Zalo |
 | android.py · propose | Gom ImageView cùng hàng và tìm chữ lân cận | Chú thích, album, ngày giờ |
