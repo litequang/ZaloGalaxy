@@ -117,6 +117,16 @@ class Archive(unittest.TestCase):
             self.assertEqual(got[0]["note"],caption["text"])
         self.assertFalse(android.propose([before,*images,after],600,1000)[0]["note"])
 
+    def test_temporary_dump_cleanup(self):
+        phone = android.Phone.__new__(android.Phone)
+        with patch.object(phone, "call", side_effect=[b"No tty", b"done", b"bad xml", b""]) as call:
+            with self.assertRaises(ValueError):
+                phone.inspect("Test")
+            dump, read, cleanup = [c.args for c in call.call_args_list[1:]]
+            self.assertRegex(dump[-1],r"^/data/local/tmp/zg-[0-9a-f]{32}[.]xml$")
+            self.assertEqual(read,("exec-out","cat",dump[-1]))
+            self.assertEqual(cleanup,("shell","rm","-f",dump[-1]))
+
     def test_group_match(self):
         xml = b'''<hierarchy><node package="com.zing.zalo" bounds="[0,0][600,1000]">
         <node text="Test" package="com.zing.zalo" bounds="[70,20][500,100]"/>

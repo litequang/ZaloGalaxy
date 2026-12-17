@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+import secrets
 import subprocess
 import time
 from datetime import datetime
@@ -146,7 +147,19 @@ class Phone:
             raise ValueError("ADB mất kết nối hoặc quá thời gian. Kiểm tra cáp và quyền USB.") from exc
 
     def inspect(self, title):
-        raw = self.call("exec-out", "uiautomator", "dump", "/dev/tty")
+        if not getattr(self, "_use_local_dump", False):
+            raw = self.call("exec-out", "uiautomator", "dump", "/dev/tty")
+            if b"</hierarchy>" in raw:
+                return parse(raw, title)
+            self._use_local_dump = True
+        # Some Android builds have no controlling tty under exec-out. Limit
+        # the fallback to our unique file in the shell account's temp area.
+        path = "/data/local/tmp/zg-" + secrets.token_hex(16) + ".xml"
+        try:
+            self.call("shell", "uiautomator", "dump", path)
+            raw = self.call("exec-out", "cat", path)
+        finally:
+            self.call("shell", "rm", "-f", path)
         return parse(raw, title)
 
     def capture(self, title):

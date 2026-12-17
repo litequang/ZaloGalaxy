@@ -22,6 +22,8 @@
 5. Nếu rút cáp, đóng trình duyệt hoặc mất điện, mở lại ứng dụng, nối điện thoại, mở **Phiên quét**, chọn đúng số phiên rồi **Quét tiếp**. Khi còn đúng mốc, trình quét thử cuộn một lần. Nếu máy đã cuộn trước khi mất cáp, công cụ thử nhận diện phần chồng lấp và lưu ngay màn hình đó. Nếu khác quá xa, bấm ảnh mốc để phóng to và tự cuộn Zalo về gần vị trí cũ. Không tạo phiên mới để nối phiên cũ.
 6. Xem **Cần kiểm tra** để tìm mục thiếu ngày giờ hoặc có thể ghép nhầm. Đối chiếu tin phía trước và sau, sửa nội dung, thêm tệp thiết kế nếu có. Bỏ chọn ô cần kiểm tra rồi lưu. Nếu không xác định được ngày, giữ nháp.
 
+Nếu thiết bị không đọc được qua /dev/tty, trình quét dùng tệp XML tạm tên ngẫu nhiên zg-… trong /data/local/tmp của ADB rồi xóa đúng tệp vừa tạo. Khi mất cáp đột ngột tệp tạm này có thể còn trên thiết bị.
+
 Mốc đo theo màn hình, không phải số lệnh. Một màn hình có thể xuất hiện ở nhiều vị trí cuộn. Các bản nháp có thể trùng hoặc thiếu ảnh. Khi không tách được ảnh, cả màn hình được lưu thành một nháp. Bộ lọc ngày không hiện mục chưa rõ ngày. Chưa hỗ trợ tự nhảy đến ngày trong Zalo.
 
 ## Lưu trữ
