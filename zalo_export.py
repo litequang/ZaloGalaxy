@@ -72,12 +72,15 @@ def metadata(nodes, source, phone):
         except ValueError:
             pass
     if not day:
-        day = android.message_day(source.get("text","")) or source.get("_context_day","")
+        day = android.message_day(source.get("text",""))
         origin = "message-explicit"
+        if not day:
+            day=source.get("_context_day","")
+            origin=source.get("_context_origin","message-explicit")
     relative=re.search(r"hôm|ngày\s*trước",subtitle,re.I)
     backtrack=source.get("_resolve_dates") and re.search(r"thứ|chủ\s*nhật|\bcn\b|\d{1,2}/\d{1,2}",subtitle,re.I)
     if not day and (relative or backtrack):
-        device_day = date.fromisoformat(phone.call("shell","date","+%Y-%m-%d").decode().strip())
+        device_day = date.fromisoformat(source.get("_captured_day") or phone.call("shell","date","+%Y-%m-%d").decode().strip())
         anchor=source.get("_date_anchor",{})
         day,origin=send_date.resolve(subtitle,device_day.isoformat(),anchor.get("day",""),anchor.get("at",""))
     return dict(sender=sender,day=day,at=times[0] if len(set(times))==1 else "",
@@ -91,6 +94,13 @@ def journal(key, value=None):
                        (key,json.dumps(value,ensure_ascii=False)))
         row = db.execute("select payload from exports where key=?",(key,)).fetchone()
         return json.loads(row[0]) if row else None
+
+
+def same_info(first,second):
+    # Resolution provenance may improve across versions without changing the message.
+    return (first is not None and second is not None and
+            {k:v for k,v in first.items() if k!="date_source"}==
+            {k:v for k,v in second.items() if k!="date_source"})
 
 
 def restore(phone,title,run,last):
@@ -120,12 +130,12 @@ def collect(phone, title, source, key, scope=None, opened=False, stay=False, exp
         # A prior interrupted operation may have left the viewer open.
         nodes = ui(phone)
         if opened:
-            if expected is None or state.get("info")!=expected or metadata(nodes,source,phone) != expected:
+            if expected is None or not same_info(state.get("info"),expected) or metadata(nodes,source,phone) != expected:
                 raise ValueError("Ảnh đang mở không khớp lần lấy tệp đã xác minh.")
             if not stay:
                 tap(phone,resource(nodes,"home"))
                 phone.inspect(title)
-            return state["result"]
+            return dict(state["result"],date_source=expected["date_source"])
         if resource(nodes,"photo_origin_view",False) is not None:
             tap(phone,resource(nodes,"home"))
         phone.inspect(title)
@@ -154,7 +164,7 @@ def collect(phone, title, source, key, scope=None, opened=False, stay=False, exp
     normalize = lambda text: re.sub(r"\s+"," ",text).strip()
     if tail and normalize(info["note"]) != normalize(tail):
         raise ValueError("Chú thích trình xem không khớp ảnh nguồn. Dừng để tránh ghép nhầm.")
-    if state and state.get("info") != info:
+    if state and not same_info(state.get("info"),info):
         raise ValueError("Trình xem đã đổi ảnh so với lần lưu trước. Không tải thêm.")
     if verify_cardinality and (not state or not state.get("cardinality_verified")):
         if not verify_single(phone,source,info):
@@ -206,6 +216,10 @@ def collect(phone, title, source, key, scope=None, opened=False, stay=False, exp
     saved = dict(name=ar.store(raw),kind="file",width=image.width,height=image.height,
                  bytes=len(raw),source="zalo-save",quality=state["quality"],
                  sha256=hashlib.sha256(raw).hexdigest())
+    if source.get("_resolve_dates"):
+        saved["date_resolution"]=dict(captured_day=source.get("_captured_day",""),
+                                      anchor=source.get("_date_anchor",{}),
+                                      context_day=source.get("_context_day",""),source=info["date_source"])
     nodes = ui(phone)
     if metadata(nodes,source,phone) != info:
         raise ValueError("Trình xem đã đổi trong lúc lấy tệp. Giữ nhật ký để đối chiếu, chưa gắn vào lệnh.")
@@ -294,7 +308,7 @@ def verify_single(phone,source,info):
     return True
 
 
-def collect_message_photos(phone,title,source,key,scope):
+def collect_message_photos(phone,title,source,key,scope,stop=None):
     """Retrieve the whole adjacent send-time cohort, preserving uncertain grouping."""
     state=journal(key)
     if state and state.get("result"):
@@ -305,6 +319,8 @@ def collect_message_photos(phone,title,source,key,scope):
             tap(phone,resource(nodes,"home"))
         phone.inspect(title)
         return state["result"]
+    captured=(state or {}).get("source",{}).get("_captured_day")
+    source=dict(source,_captured_day=captured or phone.call("shell","date","+%Y-%m-%d").decode().strip())
     nodes=ui(phone)
     if resource(nodes,"photo_origin_view",False) is not None:
         if not state or not state.get("active") or metadata(nodes,state["active_source"],phone)!=state["active"]:
@@ -330,11 +346,14 @@ def collect_message_photos(phone,title,source,key,scope):
                active=anchor,active_source=source)
     journal(key,state)
     context=dict(text="",_resolve_dates=True,_context_day=anchor["day"],
+                 _context_origin=anchor["date_source"],_captured_day=source["_captured_day"],
                  _date_anchor=dict(day=anchor["day"],at=anchor["at"]))
     def same(info):
         return all(info[k]==anchor[k] for k in ("sender","subtitle","at"))
     first,total=None,None
     for _ in range(100):
+        if stop is not None and stop.is_set():
+            raise ar.ScanPaused()
         moved=move_viewer(phone,-1)
         total=moved["total"]
         if moved["index"]==moved["before"]:
@@ -361,6 +380,8 @@ def collect_message_photos(phone,title,source,key,scope):
                                grouping="sender-time-cohort",grouping_uncertain=True)
         result["image"]["message"]={k:result[k] for k in ("day","at","sender","note","date_source","subtitle")}
         results.append(result)
+        if stop is not None and stop.is_set():
+            raise ar.ScanPaused()
         moved=move_viewer(phone,1)
         if moved["before"]!=first+position or moved["total"]!=total:
             raise ValueError("Danh sách ảnh thay đổi trong lúc lấy tin. Giữ mốc.")
@@ -369,9 +390,8 @@ def collect_message_photos(phone,title,source,key,scope):
         neighbor=viewer_info(phone,context)
         state.update(active=neighbor,active_source=context);journal(key,state)
         if not same(neighbor):
-            back=move_viewer(phone,-1)
-            if back["index"]!=first+position or back["total"]!=total:
-                raise ValueError("Chưa trở lại được ảnh cuối của tin.")
+            # The boundary is already observed. Leave via the verified home button;
+            # another swipe can reindex a pager that lazily loads older photos.
             break
     else:
         raise ValueError("Nhóm cùng thời điểm vượt 100 ảnh. Giữ các tệp đã lấy.")

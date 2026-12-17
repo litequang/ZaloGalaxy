@@ -202,7 +202,11 @@ def match_observation(previous, guess, dy, old, current, used):
     return matches[0] if len(matches) == 1 else None
 
 
-def scan(run, phone, files=False):
+class ScanPaused(Exception):
+    """A saved file is journaled; the previous frame remains the resume point."""
+
+
+def scan(run, phone, files=False, stop=None):
     with connect() as db:
         row = db.execute("""select title,last,photo,nodes from runs left join frames
                          on runs.last=frames.id where runs.id=?""",(run,)).fetchone()
@@ -243,9 +247,13 @@ def scan(run, phone, files=False):
                or len(zalo_export.IMAGE_LABEL.findall(n["text"])) > 1 for n in nodes):
             raise ValueError("Album nhiều ảnh này cần xác minh cách chọn từng ảnh trên Zalo. Giữ mốc, không lấy một ảnh rồi coi là đủ album.")
         used = set()
-        date_anchor={}
+        with connect() as db:
+            anchor_row=db.execute("select payload from exports where key=?",(f"date-anchor/{run}/{last}",)).fetchone()
+        date_anchor=json.loads(anchor_row[0]) if anchor_row else {}
         deferred=set()
         for ordinal in reversed(range(len(guesses))):
+            if stop is not None and stop.is_set():
+                raise ScanPaused()
             g=guesses[ordinal]
             existing = match_observation(previous,g,match["dy"],old,im,used) if match else None
             if existing is not None:
@@ -268,7 +276,7 @@ def scan(run, phone, files=False):
             key = hashlib.sha256(json.dumps([run,last,ordinal,source["box"],source["text"]],
                                            ensure_ascii=False).encode()).hexdigest()
             export_source=dict(source,_resolve_dates=True,_context_day=g.get("day",""),_context_at=g.get("at",""),_date_anchor=date_anchor)
-            result = zalo_export.collect_message_photos(phone,title,export_source,key,scope=[run,last])
+            result = zalo_export.collect_message_photos(phone,title,export_source,key,scope=[run,last],stop=stop)
             prepared[ordinal] = result
             if result["day"]:date_anchor=dict(day=result["day"],at=result["at"])
         # Returning from every viewer must restore the exact conversation.
@@ -321,6 +329,9 @@ def scan(run, phone, files=False):
             db.execute("insert into observations(frame,ordinal,order_id,payload) values(?,?,?,?)",
                        (frame,ordinal,order,json.dumps(g,ensure_ascii=False)))
         db.execute("update runs set last=? where id=?",(frame,run))
+        if files:
+            db.execute("insert or replace into exports(key,payload) values(?,?)",
+                       (f"date-anchor/{run}/{frame}",json.dumps(date_anchor)))
         return dict(frame=frame,photo=photo,count=added,reused=reused,deferred=len(deferred) if files else 0)
 
 

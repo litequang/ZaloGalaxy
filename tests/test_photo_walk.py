@@ -121,7 +121,7 @@ class Walk(unittest.TestCase):
         def run(*args):
             try:original(*args)
             finally:finished.set()
-        def scan(*args):
+        def scan(*args,**kwargs):
             calls.append(args);return dict(phase="advance")
         with patch.object(walk.android,"Phone",return_value=object()),patch.object(walk,"conversation_step",side_effect=scan),patch.object(job,"run",side_effect=run):
             job.start("Test",dict(kind="conversation"),"5"*32,mode="conversation",max_steps=3)
@@ -129,6 +129,38 @@ class Walk(unittest.TestCase):
         self.assertEqual(len(calls),3)
         self.assertEqual(job.snapshot()["key"],"5"*32)
         self.assertFalse(lock.locked())
+
+    def test_conversation_pause_is_not_reported_as_failure(self):
+        lock=threading.Lock();job=walk.Job(lock);finished=threading.Event()
+        original=job.run
+        def run(*args):
+            try:original(*args)
+            finally:finished.set()
+        with patch.object(walk.android,"Phone",return_value=object()),patch.object(walk,"conversation_step",side_effect=ar.ScanPaused),patch.object(job,"run",side_effect=run):
+            job.start("Test",dict(kind="conversation"),"6"*32,mode="conversation")
+            self.assertTrue(finished.wait(3))
+        self.assertFalse(job.snapshot()["running"])
+        self.assertEqual(job.snapshot()["error"],"")
+        self.assertFalse(lock.locked())
+
+    def test_conversation_pending_file_visible_and_retry_finishes_same_run(self):
+        phone=self.phone();stop=threading.Event();collect=ze.collect;key="7"*32
+        def save_then_pause(*args,**kwargs):
+            result=collect(*args,**kwargs);stop.set();return result
+        with patch.object(ze,"move_viewer",side_effect=self.move):
+            with patch.object(ze,"collect",side_effect=save_then_pause):
+                with self.assertRaises(ar.ScanPaused):
+                    walk.conversation_step(phone,"Test",dict(kind="conversation"),key,stop=stop)
+            job=walk.Job(threading.Lock());job.key=key
+            status=job.snapshot()
+            self.assertEqual(status["pending_files"],1)
+            self.assertEqual(status["frames"],0)
+            self.assertEqual(status["count"],0)
+            stop.clear()
+            state=walk.conversation_step(phone,"Test",dict(kind="conversation"),key,stop=stop)
+        self.assertEqual(phone.saves,2)
+        self.assertEqual(state["frames"],1)
+        self.assertEqual(job.snapshot()["pending_files"],0)
 
     def test_background_pause_finishes_one_image_and_releases_device(self):
         lock=threading.Lock(); job=walk.Job(lock)

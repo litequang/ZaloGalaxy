@@ -24,9 +24,10 @@
 <label>Tin ảnh bắt đầu<select id="photoSource"><option value="">Chưa đọc tin ảnh</option></select></label>
 <label>Giới hạn lượt thử<select id="photoCount"><option value="3">3 ảnh</option><option value="1">1 ảnh</option><option value="10">10 ảnh</option></select></label>
 <button id="photoGo" disabled>Lấy lượt thử</button><button id="photoAll" disabled>Lướt ảnh về trước</button>
-<button id="photoBulk" class="primary">Quét hàng loạt từ hội thoại</button>
+<label>Phạm vi hội thoại<select id="photoBulkLimit"><option value="1">Thử 1 màn hình</option><option value="3" selected>Thử 3 màn hình</option><option value="all">Liên tục về tin cũ</option></select></label>
+<button id="photoBulk" class="primary">Lấy ảnh từ hội thoại / Lấy tiếp</button>
 <button id="photoPause" disabled>Tạm dừng lấy ảnh</button></div><p id="photoStatus" role="status"></p>
-<p>Chế độ liên tục chạy nền và ghi mốc sau mỗi ảnh, kể cả khi đóng tab. Nếu tới đầu danh sách ảnh Zalo đang nạp, ứng dụng sẽ báo rõ và dừng; đó chưa phải xác nhận đã lấy hết toàn bộ lịch sử.</p>
+<p>Lấy ảnh từ hội thoại giữ tệp ảnh, nhãn thời gian, chú thích và tin trước/sau. Chọn thử nhỏ trước, rồi Liên tục về tin cũ để mở rộng. Tạm dừng chờ tệp đang lưu xong; mở lại app dùng Lấy tiếp để nối phiên. Đóng tab vẫn chạy khi ứng dụng Python còn mở. Chế độ Lướt ảnh về trước chỉ đi trong tập ảnh Zalo đang nạp.</p>
 </details>
 <details id="albumPanel"><summary>Thử lấy một tin nhiều ảnh</summary>
 <p>Mở đúng đoạn hội thoại, chọn tin ảnh và xác nhận số ảnh gửi cùng lúc. Lượt thử giữ thứ tự từng ảnh, tin liên quan và không thay đổi mốc quét lịch sử.</p>

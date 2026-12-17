@@ -99,10 +99,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     finally:
         app.action = original_action
     photo_attempts=[]
+    bulk_attempts=[]
+    pending_walks=[]
     walk_status=dict(key=None,running=False,stopping=False,error="",count=0,new=0,reused=0,missing_day=0,boundary=False)
     def photo_action(endpoint,payload):
         if endpoint=="photo_sources":
             return dict(sources=[source],pending=[])
+        if endpoint=="photo_sessions":
+            return dict(pending=list(pending_walks))
         if endpoint=="photos":
             photo_attempts.append(json.loads(payload))
             if len(photo_attempts)==1:
@@ -110,6 +114,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
             return dict(ids=[1001,1002,1003],count=3,reused=False,loaded_boundary=True)
         if endpoint=="photo_start":
             request=json.loads(payload)
+            if request.get("mode")=="conversation":
+                bulk_attempts.append(request)
+                pending_walks[:]=[dict(key=request["key"],source=dict(kind="conversation"),scan_mode="conversation")]
             walk_status.update(key=request["key"],running=True,count=1,new=1,mode=request.get("mode","viewer"),frames=1)
             return dict(walk_status)
         if endpoint=="photo_status":
@@ -139,7 +146,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         assert "Đã tạm dừng" in page.inner_text("#photoStatus")
         page.click("#photoBulk")
         page.wait_for_selector("#photoPause:enabled")
+        assert bulk_attempts[-1]["max_steps"]==3
         assert "1 màn hình" in page.inner_text("#photoStatus")
+        page.click("#photoPause")
+        page.wait_for_selector("#photoBulk:enabled")
+        # Simulate restarting Python plus reloading the page: resume without ADB inspection.
+        walk_status.update(key=None)
+        page.reload()
+        page.wait_for_selector(".card")
+        page.click("#scan")
+        page.select_option("#photoBulkLimit","all")
+        page.click("#photoBulk")
+        page.wait_for_selector("#photoPause:enabled")
+        assert bulk_attempts[-1]["key"]==bulk_attempts[-2]["key"]
+        assert bulk_attempts[-1]["max_steps"] is None
         page.click("#photoPause")
         page.wait_for_selector("#photoBulk:enabled")
     finally:

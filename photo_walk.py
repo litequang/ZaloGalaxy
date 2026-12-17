@@ -114,7 +114,7 @@ def step(phone,title,source,key):
     return current
 
 
-def conversation_step(phone,title,source,key):
+def conversation_step(phone,title,source,key,stop=None):
     key=journal_key(key)
     state=ze.journal(key)
     if state is None:
@@ -138,7 +138,7 @@ def conversation_step(phone,title,source,key):
         ze.journal(key,state)
     if state["title"]!=title or state["source"]!=source or state.get("mode")!="conversation":
         raise ValueError("Phiên hội thoại không khớp nguồn đã chọn.")
-    result=ar.scan(state["run"],phone,files=True)
+    result=ar.scan(state["run"],phone,files=True,**(dict(stop=stop) if stop is not None else {}))
     with ar.connect() as db:
         rows=db.execute("select distinct orders.id,orders.day,orders.images from orders join observations "
                         "on orders.id=observations.order_id join frames on frames.id=observations.frame "
@@ -171,12 +171,20 @@ class Job:
         with self.lock:
             key,running,error=self.key,self.running,self.error
         state=ze.journal(journal_key(key)) if key else None
+        pending_files=0
+        if state and state.get("mode")=="conversation":
+            with ar.connect() as db:
+                last=db.execute("select last from runs where id=?",(state["run"],)).fetchone()[0]
+                pending_files=sum(1 for row in db.execute("select payload from exports where key like 'cohort/%'")
+                                  for item in [json.loads(row[0])]
+                                  if item.get("scope")==[state["run"],last] and item.get("result"))
         return dict(key=key,running=running,stopping=running and self.stop.is_set(),error=error,
                     count=len(state.get("records",{})) if state else 0,
                     new=state.get("new",0) if state else 0,reused=state.get("reused",0) if state else 0,
                     missing_day=sum(r["missing_day"] for r in state.get("records",{}).values()) if state else 0,
                     mode=state.get("mode","viewer") if state else self.mode,
                     frames=state.get("frames",0) if state else 0,
+                    pending_files=pending_files,
                     boundary=bool(state and state["phase"]=="boundary"))
 
     def start(self,title,source,key,mode="viewer",max_steps=None):
@@ -206,10 +214,13 @@ class Job:
             phone=android.Phone()
             completed=0
             while not self.stop.is_set():
-                state=(conversation_step if self.mode=="conversation" else step)(phone,title,source,key)
+                state=(conversation_step(phone,title,source,key,stop=self.stop) if self.mode=="conversation"
+                       else step(phone,title,source,key))
                 completed+=1
                 if state["phase"]=="boundary" or (self.max_steps is not None and completed>=self.max_steps):
                     break
+        except ar.ScanPaused:
+            pass
         except Exception as exc:
             with self.lock:
                 self.error=str(exc) if isinstance(exc,ValueError) else "Lỗi đọc/ghi. Mốc đã lưu vẫn được giữ."

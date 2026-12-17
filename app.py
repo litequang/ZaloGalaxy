@@ -29,6 +29,8 @@ def action(endpoint, payload):
         return photo_job.pause()
     if endpoint=="photo_status":
         return photo_job.snapshot()
+    if endpoint=="photo_sessions":
+        return dict(pending=photo_walk.pending(data.get("title","").strip()))
     if endpoint in ("album_sources","album","photo_sources","photos"):
         title=data.get("title","").strip()
         if not title or len(title)>200:

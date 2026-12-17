@@ -157,7 +157,7 @@ $('device').onclick = async () => {
 };
 let albumChoices = [];
 const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo',
-  'photoInspect','photoSource','photoCount','photoGo','photoAll','photoBulk'];
+  'photoInspect','photoSource','photoCount','photoGo','photoAll','photoBulk','photoBulkLimit'];
 function albumTitle() {
   return runs.find(r=>String(r.id)===$('run').value)?.title || $('group').value.trim();
 }
@@ -212,6 +212,7 @@ async function photoProgress() {
     $('photoStatus').textContent = (status.running?(status.stopping?'Đang chờ ảnh hiện tại xong. ':'Đang lấy ảnh liên tục. '):
       status.error?'Đã dừng do lỗi. ':status.boundary?'Đã tới đầu danh sách đang nạp. ':'Đã tạm dừng. ')+
       'Đã ghi mốc '+status.count+' ảnh'+(status.mode==='conversation'?' / '+status.frames+' màn hình':'')+' · mới '+status.new+' tin · dùng lại '+status.reused+
+      (status.pending_files?' · '+status.pending_files+' tệp đã lưu, đang hoàn tất mốc':'')+
       ' · chưa rõ ngày đầy đủ '+status.missing_day+'. '+(status.error || '')+
       (status.boundary?' Chưa xác nhận đã hết lịch sử nhóm.':'');
   } catch(e) { $('photoStatus').textContent = e.message; }
@@ -231,11 +232,20 @@ $('photoAll').onclick = async () => {
 let bulkKey;
 $('photoBulk').onclick = async () => {
   if (running) return;
-  bulkKey ||= photoChoices.find(item=>item.scan_mode==='conversation')?.key || crypto.randomUUID();
+  $('photoBulk').disabled = true;
   try {
-    await api('photo_start',{title:albumTitle(),source:{kind:'conversation'},key:bulkKey,mode:'conversation'});
+    const title=albumTitle();
+    const sessions=await api('photo_sessions',{title});
+    const selected=photoChoices[Number($('photoSource').value)];
+    const pending=sessions.pending.filter(item=>item.scan_mode==='conversation');
+    const chosen=pending.find(item=>item.key===(selected?.scan_mode==='conversation'?selected.key:bulkKey));
+    if (pending.length>1 && !chosen) throw new Error('Có nhiều phiên hội thoại dở. Bấm Đọc điểm bắt đầu và chọn phiên cần nối.');
+    bulkKey=chosen?.key || pending[0]?.key || bulkKey || crypto.randomUUID();
+    const limit=$('photoBulkLimit').value;
+    await api('photo_start',{title,source:{kind:'conversation'},key:bulkKey,mode:'conversation',max_steps:limit==='all'?null:Number(limit)});
     await photoProgress();
   } catch(e) { $('photoStatus').textContent = e.message; }
+  finally { $('photoBulk').disabled=running; }
 };
 $('photoPause').onclick = async () => {
   try { await api('photo_pause',{}); await photoProgress(); }

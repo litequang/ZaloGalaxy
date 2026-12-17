@@ -1,6 +1,6 @@
 # ZaloGalaxy · Kho lệnh in
 
-**Bản đang làm trên nhánh `wip/conversation-bulk-dates`: chưa sẵn sàng quét cả năm.** Đã dừng ứng dụng để chủ máy tắt máy. Phiên lướt ảnh cũ giữ mốc 6 vị trí; chế độ hội thoại mới chưa hoàn tất thử 3 màn hình trên điện thoại. Xem bàn giao cuối PROJECT_MAP.md trước khi tiếp tục.
+**Lấy ảnh thật từ hội thoại trên Windows.** Mã mới ở nhánh `wip/conversation-bulk-dates`. Chọn thử 1/3 màn hình trước khi chạy liên tục; kết quả thử thiết bị và phần chưa kiểm chứng được cập nhật cuối PROJECT_MAP.md. Chưa xác nhận đã lấy đủ lịch sử cả năm.
 
 Ứng dụng tra cứu cục bộ cho một nhóm sản xuất. Chọn ngày để xem lưới ảnh, gõ từ khóa không dấu hoặc mở đoạn hội thoại quanh ảnh. Có thể dùng kho khi đã rút cáp.
 
@@ -10,7 +10,11 @@
 
 Đã thử trên điện thoại thật 3 tệp liên tiếp, giữ giờ và chú thích; thử lại cùng lượt không tạo thêm bản ghi.
 
-**Lấy liên tục:** sau khi đọc/chọn điểm bắt đầu, bấm **Lấy liên tục về ảnh cũ**. Ứng dụng chạy nền, ghi mốc sau mỗi ảnh và cập nhật bộ đếm. **Tạm dừng lấy ảnh** chờ ảnh hiện tại xong rồi dừng. Đóng tab vẫn chạy; giữ ứng dụng Python và cáp USB. Sau lỗi hoặc khởi động lại, đọc điểm bắt đầu rồi chọn phiên dở để nối cùng mã. Giữ điện thoại tại ảnh đang neo. Đến đầu tập ảnh Zalo đang nạp sẽ dừng và báo rõ; chưa tự nối mọi đoạn chưa nạp, chưa xác nhận lấy hết cả năm. Tin chữ gửi rời chưa có chức năng lấy riêng/ghép tự động.
+**Lấy từ hội thoại:** mở đúng nhóm trên điện thoại, bấm **Quét từ Android**, nhập/chọn tên nhóm rồi chọn **Phạm vi hội thoại → Thử 1 màn hình** hoặc **Thử 3 màn hình → Lấy ảnh từ hội thoại / Lấy tiếp**. Công cụ lấy từng tệp ảnh cùng ngày/giờ, chú thích và ngữ cảnh tin trước/sau, rồi cuộn về tin cũ. Ảnh kề cùng người gửi và nhãn thời gian được giữ đủ từng trang, nhóm ở dạng nháp để đối chiếu. Sau khi kiểm tra mẫu, chọn **Liên tục về tin cũ** để bỏ giới hạn lượt thử.
+
+**Dừng và nối lại:** **Tạm dừng lấy ảnh** chờ tệp đang lưu xong, giữ nhật ký và mốc trước đó. Bộ đếm phân biệt ảnh đã gắn vào kho với tệp đang hoàn tất mốc. Đóng tab vẫn chạy khi Python và cáp USB còn hoạt động. Sau khi mở lại app, dùng **Lấy ảnh từ hội thoại / Lấy tiếp** để tìm lại phiên dở cùng nhóm; nếu có nhiều phiên, dùng **Đọc điểm bắt đầu** để chọn. Giữ vị trí điện thoại gần mốc đã lưu. Vị trí không khớp, cuộc gọi hoặc lỗi USB làm công cụ dừng, không tự bỏ qua ảnh. Tin chữ quanh ảnh được giữ làm bằng chứng; lấy toàn bộ tin chữ riêng và ghép tự động theo thời gian chưa hoàn thiện.
+
+**Ngày gửi:** giữ nhãn gốc của Zalo. Với chế độ hội thoại mới, ngày tương đối được quy đổi theo lịch điện thoại đã ghi tại lúc lấy; thứ/ngày thiếu năm được truy ngược theo mốc ảnh mới hơn và đánh dấu nguồn quy đổi. Ngày từ thứ có thể mơ hồ nếu cách nhiều tuần, cần đối chiếu. Dữ liệu cũ chưa được tự điền lại ngày. Nút **Lướt ảnh về trước** vẫn chỉ đi trong tập ảnh Zalo đang nạp.
 
 Đã thử thành công một mẫu 2 ảnh: lấy đủ hai tệp, giữ thứ tự, ngày giờ và tin nhắn liên quan. Với tin nhiều ảnh, mở **Quét từ Android → Thử lấy một tin nhiều ảnh → Đọc tin ảnh đang thấy**, chọn tin và xác nhận số ảnh rồi lấy. Ứng dụng đọc chỉ số trang thật qua sự kiện Android; số trang của cả thư viện không phải số ảnh trong album. Mẫu đang lấy dở có thể tiếp tục cùng lượt, không thay đổi mốc quét lịch sử. Nếu nhập sai số lượng khi chưa ghi lệnh, có thể sửa số ảnh và thử lại cùng mẫu; tệp đã lấy được giữ.
 
@@ -34,7 +38,7 @@
 
 Nếu thiết bị không đọc được qua /dev/tty, trình quét dùng tệp XML tạm tên ngẫu nhiên zg-… trong /data/local/tmp của ADB rồi xóa đúng tệp vừa tạo. Khi mất cáp đột ngột tệp tạm này có thể còn trên thiết bị.
 
-Mốc đo theo màn hình, không phải số lệnh. Tin trước/sau ảnh được giữ riêng ở **Tin nhắn liên quan** và nguồn hội thoại; chú thích lấy từ trình xem ảnh. Ghép lệnh vẫn cần đối chiếu. Bản quét cũ có thể còn ảnh xem trước; bản quét mới dừng nếu không lấy được tệp thật. Quét lịch sử kiểm tra ảnh kề: gặp nhiều ảnh cùng người gửi và nhãn thời gian thì yêu cầu thử tin nhiều ảnh, tránh lấy một ảnh rồi coi là đủ. Việc gom album vẫn là bản nháp dựa trên số lượng chủ máy xác nhận và ranh giới thời gian; chưa có ID album gốc từ Zalo. Bộ lọc ngày không hiện mục chưa rõ ngày; thứ trong tuần không được tự đổi thành ngày. Chưa hỗ trợ tự nhảy đến ngày trong Zalo.
+Mốc đo theo màn hình, không phải số lệnh. Tin trước/sau ảnh được giữ riêng ở **Tin nhắn liên quan** và nguồn hội thoại; chú thích lấy từ trình xem ảnh. Ghép lệnh vẫn cần đối chiếu. Bản quét cũ có thể còn ảnh xem trước; bản quét mới dừng nếu không lấy được tệp thật. Chưa có ID album gốc từ Zalo; các tin riêng cùng phút có thể bị gom nháp. Bộ lọc ngày không hiện mục chưa rõ ngày. Chưa hỗ trợ tự nhảy đến ngày trong Zalo; khi không khớp mốc hoặc không cuộn thêm được, ứng dụng dừng để kiểm tra, chưa coi đó là bằng chứng đã lấy hết lịch sử.
 
 ## Lưu trữ
 

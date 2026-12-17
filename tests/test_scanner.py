@@ -1,4 +1,5 @@
 import io
+import json
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -206,6 +207,28 @@ class Scanner(unittest.TestCase):
         self.assertEqual(result["day"],"2025-12-08")
         self.assertEqual(result["date_source"],"viewer-weekday-backtracked")
 
+    def test_date_anchor_survives_viewports_without_photos(self):
+        class TextScreens(fixture.Phone):
+            def hierarchy(self):
+                return b'<hierarchy><node package="com.zing.zalo" /></hierarchy>'
+        with ar.connect() as db:
+            db.execute("insert into exports values(?,?)",("date-anchor/1/None",json.dumps(dict(day="2024-12-31",at="09:20"))))
+        result=ar.scan(1,TextScreens(viewport(),viewport()),files=True)
+        with ar.connect() as db:
+            anchor=json.loads(db.execute("select payload from exports where key=?",(f"date-anchor/1/{result['frame']}",)).fetchone()[0])
+        self.assertEqual(anchor,dict(day="2024-12-31",at="09:20"))
+
+    def test_inferred_day_keeps_provenance_and_phone_calendar_when_retried(self):
+        phone=ExportPhone();phone.mode="viewer";nodes=ze.ui(phone)
+        subtitle=ze.resource(nodes,"action_bar_subtitle")
+        subtitle.set("text","09:20 4 ngày trước")
+        source=dict(text="",_resolve_dates=True,_captured_day="2025-12-15")
+        with patch.object(phone,"call",side_effect=AssertionError("must use captured phone calendar")):
+            self.assertEqual(ze.metadata(nodes,source,phone)["day"],"2025-12-11")
+        subtitle.set("text","09:20 Thứ Hai")
+        source.update(_context_day="2025-12-08",_context_origin="viewer-weekday-backtracked")
+        self.assertEqual(ze.metadata(nodes,source,phone)["date_source"],"viewer-weekday-backtracked")
+
     def test_incoming_call_blocks_save_even_if_viewer_nodes_remain_visible(self):
         phone = ExportPhone()
         phone.mode = "viewer"
@@ -407,6 +430,32 @@ EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; I
         self.assertEqual(self.data()["items"][0]["day"],"2025-12-11")
         self.assertEqual(self.data()["runs"][0]["last"],result["frame"])
 
+    def test_cohort_exits_at_observed_boundary_without_redundant_return_swipe(self):
+        phone=self.pair_phone();moves=[]
+        def move(device,direction):
+            if device.page==14 and direction==-1:
+                raise AssertionError("must exit to chat rather than swipe back from boundary")
+            moves.append(direction);before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            ar.scan(1,phone,files=True)
+        self.assertEqual(phone.mode,"chat")
+        self.assertEqual(phone.saves,2)
+
+    def test_reusing_file_allows_provenance_improvement_but_rejects_changed_day(self):
+        phone=ExportPhone();phone.mode="viewer"
+        source=dict(text="",_resolve_dates=True,_context_day="2025-12-11",_context_origin="viewer-weekday-backtracked")
+        saved=ze.collect(phone,"Test",source,"provenance-file",opened=True,stay=True,expected=ze.metadata(ze.ui(phone),source,phone))
+        state=ze.journal("provenance-file")
+        state["info"]["date_source"]="message-explicit"
+        ze.journal("provenance-file",state)
+        info=ze.metadata(ze.ui(phone),source,phone)
+        again=ze.collect(phone,"Test",source,"provenance-file",opened=True,stay=True,expected=info)
+        self.assertEqual(again["image"]["name"],saved["image"]["name"])
+        self.assertEqual(phone.saves,1)
+        with self.assertRaisesRegex(ValueError,"khớp"):
+            ze.collect(phone,"Test",source,"provenance-file",opened=True,stay=True,expected=dict(info,day="2025-12-10"))
+
     def test_history_pair_retry_after_save_keeps_both_files_without_duplicate_save(self):
         phone=self.pair_phone();phone.disconnect=True
         def move(device,direction):
@@ -417,6 +466,27 @@ EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; I
                 ar.scan(1,phone,files=True)
             self.assertIsNone(self.data()["runs"][0]["last"])
             ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,2)
+        self.assertEqual(self.data()["total"],1)
+        self.assertEqual(len(self.data()["items"][0]["images"]),2)
+
+    def test_pause_after_first_file_preserves_frame_and_resumes_pair(self):
+        import threading
+        phone=self.pair_phone();stop=threading.Event();collect=ze.collect
+        def move(device,direction):
+            before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        def save_then_pause(*args,**kwargs):
+            result=collect(*args,**kwargs);stop.set();return result
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with patch.object(ze,"collect",side_effect=save_then_pause):
+                with self.assertRaises(ar.ScanPaused):
+                    ar.scan(1,phone,files=True,stop=stop)
+            self.assertEqual(phone.saves,1)
+            self.assertIsNone(self.data()["runs"][0]["last"])
+            self.assertEqual(self.data()["total"],0)
+            stop.clear()
+            ar.scan(1,phone,files=True,stop=stop)
         self.assertEqual(phone.saves,2)
         self.assertEqual(self.data()["total"],1)
         self.assertEqual(len(self.data()["items"][0]["images"]),2)
