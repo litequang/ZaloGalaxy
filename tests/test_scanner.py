@@ -258,6 +258,115 @@ EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; I
         self.assertEqual(self.data()["total"],1)
         self.assertIsNone(self.data()["runs"][0]["last"])
 
+    def test_photo_stream_keeps_same_time_and_identical_files_independent(self):
+        phone=self.pair_phone()
+        def move(device,direction):
+            before=device.page; device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            first=ar.import_photo_stream("Test",phone.source,3,"d"*32,phone)
+            again=ar.import_photo_stream("Test",phone.source,3,"d"*32,phone)
+        self.assertEqual(first["ids"],again["ids"])
+        self.assertTrue(again["reused"])
+        self.assertEqual(phone.saves,3)
+        self.assertEqual(self.data()["total"],3)
+        with ar.connect() as db:
+            rows=[dict(r) for r in db.execute("select * from orders order by id")]
+        images=[__import__("json").loads(r["images"])[0] for r in rows]
+        self.assertEqual([im["gallery_index"] for im in images],[12,11,10])
+        self.assertEqual(len({im["name"] for im in images}),1)
+        self.assertTrue(all(im["grouping"]=="independent-photo" for im in images))
+        self.assertEqual(rows[0]["note"],"Mực đỏ")
+        self.assertEqual(images[1]["message"]["subtitle"],"08:00 10/12/2025")
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_photo_stream_usb_after_save_retry_does_not_save_twice(self):
+        phone=self.pair_phone(); phone.disconnect=True
+        def move(device,direction):
+            before=device.page; device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"USB"):
+                ar.import_photo_stream("Test",phone.source,3,"e"*32,phone)
+            self.assertEqual(self.data()["total"],0)
+            self.assertEqual(len(ar.pending_streams("Test")),1)
+            ar.import_photo_stream("Test",phone.source,3,"e"*32,phone)
+        self.assertEqual(phone.saves,3)
+        self.assertEqual(self.data()["total"],3)
+        self.assertEqual(ar.pending_streams("Test"),[])
+
+    def test_photo_stream_loaded_boundary_is_not_claimed_as_full_history(self):
+        phone=self.pair_phone()
+        def move(device,direction):
+            before=device.page; device.page=max(0,device.page+direction)
+            return dict(before=before,index=device.page,total=45)
+        original=phone.call
+        def call(*args):
+            value=original(*args)
+            if args[:3]==("shell","input","tap") and phone.mode=="viewer" and int(args[3])<400:
+                phone.page=1
+            return value
+        with patch.object(phone,"call",side_effect=call), patch.object(ze,"move_viewer",side_effect=move):
+            result=ar.import_photo_stream("Test",phone.source,3,"f"*32,phone)
+        self.assertEqual(result["count"],2)
+        self.assertTrue(result["loaded_boundary"])
+
+    def test_photo_stream_rejects_page_counter_as_send_time(self):
+        phone=self.pair_phone(); phone.mode="viewer"
+        original=phone.hierarchy
+        def hierarchy():
+            root=ET.fromstring(original())
+            for n in root.iter("node"):
+                if n.get("resource-id","").endswith("/action_bar_subtitle"):
+                    n.set("text","1/500 ảnh")
+            return ET.tostring(root)
+        with patch.object(phone,"hierarchy",side_effect=hierarchy), patch.object(ze.time,"sleep"):
+            with self.assertRaisesRegex(ValueError,"bộ đếm"):
+                ze.viewer_info(phone,{})
+        self.assertEqual(phone.saves,0)
+
+    def test_photo_stream_no_caption_keeps_raw_time_without_inheriting_anchor_day(self):
+        phone=self.pair_phone()
+        phone.source["text"]="11/12/2025\n[Hình ảnh]\n09:20"
+        original=phone.hierarchy
+        def hierarchy():
+            root=ET.fromstring(original())
+            for n in root.iter("node"):
+                if n.get("resource-id","").endswith("/tv_caption"):
+                    n.set("text","")
+                if n.get("resource-id","").endswith("/action_bar_subtitle") and phone.page!=12:
+                    n.set("text","08:00 Thứ Hai")
+            return ET.tostring(root)
+        def move(device,direction):
+            before=device.page; device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(phone,"hierarchy",side_effect=hierarchy), patch.object(ze,"move_viewer",side_effect=move):
+            result=ar.import_photo_stream("Test",phone.source,3,"1"*32,phone)
+        with ar.connect() as db:
+            rows=[dict(db.execute("select * from orders where id=?",(i,)).fetchone()) for i in result["ids"]]
+        self.assertEqual([r["day"] for r in rows],["2025-12-11","",""])
+        self.assertTrue(all(r["note"]=="" for r in rows))
+        for row in rows:
+            image=__import__("json").loads(row["images"])[0]
+            self.assertEqual(image["text_link_state"],"awaiting-text")
+            self.assertTrue(image["message"]["subtitle"])
+
+    def test_photo_stream_usb_after_navigation_recovers_known_page_index(self):
+        phone=self.pair_phone(); moves=0
+        def move(device,direction):
+            nonlocal moves
+            before=device.page; device.page+=direction; moves+=1
+            if moves==3:
+                raise ValueError("USB after movement")
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"USB after movement"):
+                ar.import_photo_stream("Test",phone.source,3,"2"*32,phone)
+            ar.import_photo_stream("Test",phone.source,3,"2"*32,phone)
+        self.assertEqual(phone.saves,3)
+        self.assertEqual(self.data()["total"],3)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
     def test_history_scan_stops_before_saving_only_one_member_of_a_pair(self):
         phone=self.pair_phone()
         def move(device,direction):

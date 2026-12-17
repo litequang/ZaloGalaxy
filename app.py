@@ -21,7 +21,7 @@ def action(endpoint, payload):
     if endpoint == "upload":
         return dict(name=ar.store(payload),kind="file")
     data = json.loads(payload)
-    if endpoint in ("album_sources","album"):
+    if endpoint in ("album_sources","album","photo_sources","photos"):
         title=data.get("title","").strip()
         if not title or len(title)>200:
             raise ValueError("Nhập đúng tiêu đề nhóm trước khi thử tin nhiều ảnh.")
@@ -32,10 +32,13 @@ def action(endpoint, payload):
         if not device_lock.acquire(False):
             raise ValueError("Một cửa sổ khác đang dùng điện thoại.")
         try:
-            pending=ar.pending_albums(title)
+            stream=endpoint in ("photo_sources","photos")
+            pending=ar.pending_streams(title) if stream else ar.pending_albums(title)
             phone=android.Phone()
             if endpoint=="album":
                 return ar.import_selected_album(title,data["source"],int(data["count"]),data["key"],phone)
+            if endpoint=="photos":
+                return ar.import_photo_stream(title,data["source"],int(data["count"]),data["key"],phone)
             if pending:
                 return dict(sources=[],pending=pending)
             nodes,w,h=phone.inspect(title)

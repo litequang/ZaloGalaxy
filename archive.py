@@ -415,6 +415,61 @@ def pending_albums(title):
         return result
 
 
+def import_photo_stream(title,source,count,key,phone):
+    """Keep one draft per photo; reuse the same operation after an interruption."""
+    import zalo_export as ze
+    if not re.fullmatch(r"[a-f0-9-]{16,80}",key) or not 1<=count<=10:
+        raise ValueError("Lượt thử cần mã hợp lệ và giới hạn từ 1 đến 10 ảnh.")
+    with connect() as db:
+        locked=db.execute("select title from runs where last is not null limit 1").fetchone()
+        if locked and locked[0]!=title:
+            raise ValueError("Lượt ảnh không thuộc nhóm đã lưu.")
+    journal_key="photo-stream/"+key
+    state=ze.journal(journal_key)
+    if state and (state.get("source")!=source or state.get("title")!=title or state.get("count")!=count):
+        raise ValueError("Nguồn hoặc giới hạn ảnh đã thay đổi so với lượt đang giữ.")
+    if state and state.get("order_ids"):
+        return dict(ids=state["order_ids"],count=len(state["order_ids"]),reused=True,
+                    loaded_boundary=state["result"]["loaded_boundary"])
+    if not state:
+        nodes,w,h=phone.inspect(title)
+        proposal=next((g for g in android.propose(nodes,w,h) if g.get("source")==source),None)
+        if proposal is None:
+            raise ValueError("Tin ảnh bắt đầu đã đổi. Đọc lại danh sách trong đúng nhóm.")
+        state=dict(type="photo-stream",title=title,source=source,count=count,
+                   evidence=dict(source=source,candidates=proposal["candidates"],uncertain=True,origin="photo-stream"))
+        ze.journal(journal_key,state)
+    result=ze.collect_photo_stream(phone,title,source,count,journal_key)
+    with connect() as db:
+        db.execute("begin immediate")
+        state=json.loads(db.execute("select payload from exports where key=?",(journal_key,)).fetchone()[0])
+        if state.get("order_ids"):
+            return dict(ids=state["order_ids"],count=len(state["order_ids"]),reused=True,
+                        loaded_boundary=result["loaded_boundary"])
+        orders=[]
+        for i,item in enumerate(result["items"]):
+            image=dict(item["image"])
+            image["message"]={k:item[k] for k in ("day","at","sender","note","date_source","subtitle")}
+            image["text_link_state"]="caption-present" if item["note"] else "awaiting-text"
+            image["evidence"]=[state["evidence"] if i==0 else dict(
+                source=dict(text=item["subtitle"]),candidates=[],uncertain=True,origin="photo-stream")]
+            orders.append(save(db,dict(images=[image],day=item["day"],at=item["at"],sender=item["sender"],
+                                       note=item["note"],draft=True)))
+        state["order_ids"]=orders
+        db.execute("update exports set payload=? where key=?",(json.dumps(state,ensure_ascii=False),journal_key))
+    return dict(ids=orders,count=len(orders),reused=False,loaded_boundary=result["loaded_boundary"])
+
+
+def pending_streams(title):
+    with connect() as db:
+        result=[]
+        for row in db.execute("select key,payload from exports where key like 'photo-stream/%'"):
+            value=json.loads(row["payload"])
+            if value.get("type")=="photo-stream" and value.get("title")==title and not value.get("order_ids"):
+                result.append(dict(key=row["key"].split("/",1)[1],source=value["source"],count=value["count"],mode="stream"))
+        return result
+
+
 def context(db, frame):
     src = db.execute("select * from frames where id=?",(frame,)).fetchone()
     if not src:

@@ -156,10 +156,61 @@ $('device').onclick = async () => {
   finally { $('device').disabled = running; }
 };
 let albumChoices = [];
-const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo'];
+const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo',
+  'photoInspect','photoSource','photoCount','photoGo'];
 function albumTitle() {
   return runs.find(r=>String(r.id)===$('run').value)?.title || $('group').value.trim();
 }
+let photoChoices = [];
+$('photoInspect').onclick = async () => {
+  $('photoInspect').disabled = true;
+  $('photoStatus').textContent = 'Đang đọc điểm bắt đầu và lượt ảnh lấy dở…';
+  try {
+    const data = await api('photo_sources',{title:albumTitle()});
+    photoChoices = data.pending.map(item=>({...item,pending:true}));
+    photoChoices.push(...data.sources.map(source=>({source,key:crypto.randomUUID()})));
+    $('photoSource').replaceChildren();
+    photoChoices.forEach((item,i)=>$('photoSource').add(new Option(
+      (item.pending?'Tiếp tục lượt dở · ':'')+item.source.text.replace(/\s+/g,' ').slice(0,100),String(i))));
+    $('photoGo').disabled = !photoChoices.length;
+    if (photoChoices[0]?.count) $('photoCount').value = String(photoChoices[0].count);
+    $('photoStatus').textContent = data.pending.length?'Chọn lượt dở để lấy tiếp cùng mã, tránh lưu lại tệp.':
+      photoChoices.length?'Chọn điểm bắt đầu. Mỗi ảnh sẽ được lưu riêng cùng chú thích và nhãn thời gian.':'Chưa thấy tin ảnh trong đúng hội thoại.';
+  } catch(e) { $('photoStatus').textContent = e.message; }
+  finally { $('photoInspect').disabled = false; }
+};
+$('photoSource').onchange = () => {
+  const item = photoChoices[Number($('photoSource').value)];
+  if (item?.count) $('photoCount').value = String(item.count);
+};
+$('photoGo').onclick = async () => {
+  if (running) return;
+  const item = photoChoices[Number($('photoSource').value)];
+  if (!item) return;
+  const count = Number($('photoCount').value);
+  if (![1,3,10].includes(count)) return;
+  if (item.count && item.count!==count) {
+    $('photoStatus').textContent = 'Giữ giới hạn của lượt đang dở để thử lại cùng mã.'; return;
+  }
+  item.count = count;
+  running = true;
+  scanControls.forEach(id=>$(id).disabled=true);
+  $('pause').disabled = true;
+  $('photoStatus').textContent = 'Đang lấy tối đa '+count+' ảnh. Giữ điện thoại yên; lượt thử lưu xong trước khi dừng.';
+  try {
+    const result = await api('photos',{title:albumTitle(),source:item.source,count,key:item.key});
+    $('photoStatus').textContent = (result.reused?'Đã có: ':'Đã lưu ')+result.count+' ảnh riêng biệt, kèm chú thích và thời gian đọc được. '+
+      (result.loaded_boundary?'Đã tới đầu danh sách ảnh đang nạp; chưa xác nhận hết lịch sử. ':'')+
+      'Tin chữ rời sẽ được ghép sau. Ngày còn thiếu được giữ ở dạng cần kiểm tra.';
+    await resetView();
+  } catch(e) {
+    $('photoStatus').textContent = 'Đã dừng. '+e.message+' Bấm lại cùng lượt để phục hồi, không tạo mã mới.';
+  } finally {
+    running = false;
+    scanControls.forEach(id=>$(id).disabled=false);
+    refreshRun();
+  }
+};
 $('albumInspect').onclick = async () => {
   $('albumInspect').disabled = true;
   $('albumStatus').textContent = 'Đang đọc tin trong đúng nhóm…';
@@ -306,6 +357,10 @@ function paint() {
     'Tệp lưu từ Zalo · '+im.width+' × '+im.height+' px · '+im.bytes.toLocaleString()+' byte'+
     (im.quality==='hd-requested'?' · Đã yêu cầu HD':''):
     im.kind==='file'?'Tệp đã nhập từ máy':'Bản xem trước từ màn hình, không dùng làm file in.';
+  $('messageTime').textContent = im?.message?
+    'Nhãn thời gian từ Zalo: '+(im.message.subtitle || 'Chưa đọc được')+
+    (im.message.day?' · Ngày '+im.message.day:' · Chưa rõ ngày đầy đủ')+
+    (im.message.note?' · Có chú thích kèm ảnh':' · Chờ ghép tin chữ rời'):'';
   $('idx').textContent = (im?index+1:0)+' / '+current.images.length;
   $('left').disabled = index===0 && pos<=0;
   $('right').disabled = index>=current.images.length-1 && (pos<0 || pos>=rows.length-1);

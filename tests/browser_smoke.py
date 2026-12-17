@@ -98,6 +98,30 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         assert attempts[1]["count"]==2
     finally:
         app.action = original_action
+    photo_attempts=[]
+    def photo_action(endpoint,payload):
+        if endpoint=="photo_sources":
+            return dict(sources=[source],pending=[])
+        if endpoint=="photos":
+            photo_attempts.append(json.loads(payload))
+            if len(photo_attempts)==1:
+                raise ValueError("USB photo synthetic")
+            return dict(ids=[1001,1002,1003],count=3,reused=False,loaded_boundary=True)
+        return original_action(endpoint,payload)
+    app.action=photo_action
+    try:
+        page.click("#photoInspect")
+        page.wait_for_selector("#photoGo:enabled")
+        page.click("#photoGo")
+        page.wait_for_selector("#photoGo:enabled")
+        assert "USB photo synthetic" in page.inner_text("#photoStatus")
+        page.click("#photoGo")
+        page.wait_for_selector("#photoGo:enabled")
+        assert "3 ảnh riêng biệt" in page.inner_text("#photoStatus")
+        assert "chưa xác nhận hết lịch sử" in page.inner_text("#photoStatus")
+        assert photo_attempts[0]["key"]==photo_attempts[1]["key"]
+    finally:
+        app.action=original_action
     page.click("#closeScan")
     page.click("#all")
     page.click(".card")

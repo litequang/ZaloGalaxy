@@ -18,6 +18,13 @@
 <label>Số màn hình thử<select id="limit"><option>1</option><option>3</option></select></label>
 <button class="primary" id="go">Bắt đầu</button><button id="pause" disabled>Tạm dừng</button><button id="only">Xem phiên này</button></div>
 <div class="row status"><a id="anchor" target="_blank" rel="noreferrer" hidden><img id="checkpoint" alt="Mốc cuối"></a><div><strong id="progress"></strong><p id="detail" role="status"></p></div></div>
+<details id="photoPanel" open><summary>Lấy ảnh + thời gian + chú thích</summary>
+<p>Chọn một tin ảnh trong hội thoại để bắt đầu lướt về ảnh cũ. Lưu riêng từng ảnh, kể cả ảnh không có lời nhắn. Giữ nhãn thời gian gốc để ghép tin chữ sau; chưa rõ ngày thì đánh dấu cần kiểm tra. Không cần đếm ảnh album.</p>
+<div class="row wrap"><button id="photoInspect">Đọc điểm bắt đầu</button>
+<label>Tin ảnh bắt đầu<select id="photoSource"><option value="">Chưa đọc tin ảnh</option></select></label>
+<label>Giới hạn lượt thử<select id="photoCount"><option value="3">3 ảnh</option><option value="1">1 ảnh</option><option value="10">10 ảnh</option></select></label>
+<button id="photoGo" disabled>Lấy ảnh và thời gian</button></div><p id="photoStatus" role="status"></p>
+</details>
 <details id="albumPanel"><summary>Thử lấy một tin nhiều ảnh</summary>
 <p>Mở đúng đoạn hội thoại, chọn tin ảnh và xác nhận số ảnh gửi cùng lúc. Lượt thử giữ thứ tự từng ảnh, tin liên quan và không thay đổi mốc quét lịch sử.</p>
 <div class="row wrap"><button id="albumInspect">Đọc tin ảnh đang thấy</button>
@@ -44,6 +51,7 @@
 <div id="strip"></div><div class="row wrap"><button id="pick">＋ Thêm ảnh</button><button id="remove">Gỡ ảnh đang xem</button></div>
 <input type="file" accept="image/png,image/jpeg,image/webp" multiple id="files" hidden>
 <p id="quality"></p>
+<p id="messageTime"></p>
 <div class="row"><label>Ngày gửi<input type="date" id="day"></label><label>Giờ gửi<input type="time" id="at"></label></div>
 <label>Người gửi<input id="sender" placeholder="Chưa xác định"></label>
 <label>Nội dung in<textarea id="note" rows="4" placeholder="Tin nhắn kèm ảnh, trước hoặc sau ảnh"></textarea></label>

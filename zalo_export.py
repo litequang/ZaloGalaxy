@@ -292,6 +292,95 @@ def verify_single(phone,source,info):
     return True
 
 
+def viewer_info(phone, source):
+    """A newly opened library page can briefly expose only a page counter."""
+    for attempt in range(4):
+        nodes=ui(phone)
+        resource(nodes,"photo_origin_view")
+        info=metadata(nodes,source,phone)
+        if info["sender"] and info["at"]:
+            return info
+        if attempt<3:
+            time.sleep(.6)
+    raise ValueError("Trình xem chưa có người gửi và giờ gửi. Giữ lượt thử, không dùng bộ đếm ảnh làm thời gian.")
+
+
+def viewer_position(phone):
+    step=move_viewer(phone,-1)
+    if step["index"]!=step["before"]:
+        back=move_viewer(phone,1)
+        if back["index"]!=step["before"] or back["total"]!=step["total"]:
+            raise ValueError("Chưa trở lại được ảnh sau khi đối chiếu chỉ số trang.")
+    return step["before"],step["total"]
+
+
+def collect_photo_stream(phone,title,source,count,key):
+    """Bounded independent photos from a verified chat viewer, with no album inference."""
+    if not 1<=count<=10:
+        raise ValueError("Lượt thử lấy từ 1 đến 10 ảnh, không phải số ảnh trong album.")
+    state=journal(key)
+    if not state or state.get("type")!="photo-stream" or state.get("title")!=title or state.get("source")!=source or state.get("count")!=count:
+        raise ValueError("Lượt lấy ảnh chưa có nguồn hội thoại đã xác minh.")
+    if state.get("result"):
+        return state["result"]
+    nodes=ui(phone)
+    if resource(nodes,"photo_origin_view",False) is not None:
+        active=state.get("active")
+        known=active and metadata(nodes,state["active_source"],phone)==active
+        if not known and state.get("moving"):
+            position,total=viewer_position(phone)
+            moving=state["moving"]
+            known=total==moving["total"] and position in (moving["from"],moving["to"])
+        if not known:
+            raise ValueError("Ảnh đang mở chưa khớp lượt lấy dở. Quay về đúng hội thoại để thử lại.")
+        tap(phone,resource(ui(phone),"home"))
+    visible,_,_=phone.inspect(title)
+    found=[n for n in visible if n["text"]==source["text"] and n["kind"]==source["kind"]]
+    if len(found)!=1 or not IMAGE_LABEL.search(found[0]["text"]):
+        raise ValueError("Không thấy duy nhất tin ảnh bắt đầu trong đúng hội thoại. Giữ lượt thử.")
+    x,y,r,b=found[0]["box"]
+    phone.call("shell","input","tap",str((x+r)//2),str((y+b)//2))
+    info=viewer_info(phone,source)
+    if state.get("anchor") and state["anchor"]!=info:
+        raise ValueError("Ảnh bắt đầu đã đổi từ lần lấy trước.")
+    state.update(anchor=info,active=info,active_source=source)
+    journal(key,state)
+    first,total=viewer_position(phone)
+    if state.get("first_index",first)!=first or state.get("total",total)!=total:
+        raise ValueError("Danh sách ảnh đã đổi. Giữ các tệp đã lấy, chưa nối lượt qua vị trí khác.")
+    state.update(first_index=first,total=total)
+    journal(key,state)
+    results=[]
+    for offset in range(count):
+        index=first-offset
+        current_source=source if offset==0 else dict(text="")
+        info=viewer_info(phone,current_source)
+        state.update(active=info,active_source=current_source)
+        state.pop("moving",None)
+        journal(key,state)
+        result=collect(phone,title,current_source,key+"/"+str(index),
+                       opened=True,stay=True,expected=info)
+        result["image"].update(gallery_index=index,gallery_loaded_count=total,
+                               grouping="independent-photo",stream_position=offset+1)
+        results.append(result)
+        state["items"]=results
+        journal(key,state)
+        if offset==count-1 or index==0:
+            break
+        state["moving"]=dict(**{"from":index},to=index-1,total=total)
+        journal(key,state)
+        step=move_viewer(phone,-1)
+        if step!=dict(before=index,index=index-1,total=total):
+            raise ValueError("Chỉ số trang không khớp một bước. Giữ tệp và lượt lấy dở.")
+    state.pop("moving",None)
+    state["result"]=dict(items=results,count=len(results),first_index=first,
+                          loaded_boundary=first-len(results)+1==0)
+    journal(key,state)
+    tap(phone,resource(ui(phone),"home"))
+    phone.inspect(title)
+    return state["result"]
+
+
 def collect_confirmed_album(phone,title,source,count,key):
     """Small operator-confirmed sample, not an inferred album count for bulk scans."""
     if not 2<=count<=10:

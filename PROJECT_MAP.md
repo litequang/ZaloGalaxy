@@ -1,6 +1,6 @@
 # ZaloGalaxy · Bản đồ cho người phát triển và AI
 
-**Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm một mẫu 2 ảnh đủ thứ tự. Nút quét không dùng ảnh chụp thay tệp ảnh. Nhận diện số lượng album tự động và phục hồi thực địa còn cần kiểm chứng; chưa quét cả năm. Không coi bản nháp là lệnh đã xác nhận.
+**Trạng thái v0.3 thử nhỏ** · Kho ảnh cục bộ Python + SQLite + trình duyệt. Đã lấy tệp bằng nút Lưu và yêu cầu HD trên Zalo Android thật qua ADB, gồm mẫu 2 ảnh và lượt lướt 3 ảnh độc lập kèm giờ/chú thích. Hướng chính mới là lấy từng ảnh từ trình xem mở qua hội thoại, không chờ đếm album; giữ thời gian và chú thích, ghép tin chữ rời sau. Chưa quét cả năm; ngày đầy đủ còn thiếu ở một số ảnh. Không coi bản nháp là lệnh đã xác nhận.
 
 **Mẫu nhiều ảnh đã đạt:** đã lấy đủ 2 tệp theo số lượng chủ máy xác nhận, giữ thứ tự bằng chỉ số pager Android, lưu chung một bản nháp kèm ngày/giờ/người gửi và tin liên quan. Chưa tự suy số ảnh của mọi album khi quét hàng loạt.
 
@@ -25,6 +25,8 @@ Bắt đầu từ [AGENTS.md](AGENTS.md), [README.md](README.md) và [nhiệm v�
 | android.py · Phone.scroll | Cuộn chậm 15% chiều cao chatlinelist thực tế; dừng nếu kích thước/vùng chat đổi | Giữ phần chồng lấp giữa hai mốc |
 | zalo_export.py | Trình xem Zalo đã khảo sát: photo_origin_view, view_hd_image, menu_photo_download, home; MediaStore theo cửa sổ 122 giây, kiểm tra thư mục và owner Zalo, nhật ký trước khi Lưu | Lấy tệp thật, ngày/giờ/chú thích, phục hồi sau Lưu |
 | zalo_export.py · move_viewer, collect_confirmed_album, verify_single | Sự kiện uiautomator events có FromIndex/ToIndex của ViewPager; mẫu nhiều ảnh theo số lượng người vận hành xác nhận; kiểm tra hai phía và giữ ảnh trùng byte thành các vị trí riêng | Thứ tự, ranh giới ảnh kề, thử album |
+| zalo_export.py · viewer_info, viewer_position, collect_photo_stream | Lướt về ảnh cũ, lấy từng tệp độc lập, giữ chỉ số trang và nhãn thời gian; phục hồi sau Lưu hoặc chuyển trang; không suy album | Lượt ảnh 1/3/10 từ hội thoại |
+| archive.py · import_photo_stream, pending_streams; POST photo_sources/photos | Lưu mỗi ảnh một bản nháp, message chứa ngày/giờ/người gửi/chú thích/nhãn gốc; text_link_state đánh dấu ảnh chưa có chữ; dùng lại cùng key khi thử lại | Nhập ảnh trước, tin chữ rời sau |
 | archive.py · import_selected_album, pending_albums; POST album_sources/album | Một tin mẫu được nhập có thể thử lại cùng key; bằng chứng và metadata từng ảnh trong JSON images; không thay đổi runs.last | Nhập mẫu nhiều ảnh và nối lượt dở |
 | archive.py · store, save, query | SHA-256, thumbnail, phiên bản khi sửa, tìm kiếm không dấu, 48 mục mỗi trang | Lưu và tra cứu |
 | archive.py · scan, context | Transaction của một màn hình, mốc cuối, ngữ cảnh ba màn hình | Lỗi, nối phiên, chống trùng |
@@ -74,6 +76,15 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - Kiểm tra thay đổi cuộn: 33 unittest, kiểm tra cú pháp JavaScript và Edge browser smoke đều đạt.
 - Chủ máy chọn hướng nhập mới: lấy ảnh từ thư viện của đúng nhóm, giữ ngày/giờ/người gửi/chú thích của từng ảnh; lấy tin chữ riêng và đề xuất ghép tin trước/sau gần nhất theo thời gian. Không bắt buộc xác minh số ảnh album trước khi lưu từng ảnh. Giữ nguồn riêng và nhóm ghép ở dạng nháp; không suy ra tin rời chắc chắn thuộc một ảnh. Cần thử lượt thư viện nhỏ trước khi mở rộng; chưa có lượt thư viện hàng loạt đã kiểm chứng.
 - Khảo sát đường thư viện: từ hội thoại đã xác minh, chọn nút tùy chọn có nhãn ngữ nghĩa trong actionbar_trailing_container, xác minh lại tên nhóm ở bảng tùy chọn rồi chọn cel_option_media_stored. Màn hình Ảnh, file, link có media_store_container, bộ lọc stored_media_search_by_sender/stored_media_search_by_time và các hàng photo_tab_item. Mỗi hàng chỉ là một node FrameLayout không có bounds từng ảnh; chạm tâm hàng đầu không mở trình xem, chưa có đường tự chọn ô ảnh đã xác minh. Đã nhờ chủ máy mở một ảnh trong thư viện để thử chuyển/lưu liên tiếp. Cuộc gọi Zalo xuất hiện trước khi thử; bộ chặn dừng, chưa có tệp hay mốc mới. Không suy tổng ItemCount của pager thành toàn bộ lịch sử.
+
+### Lấy ảnh độc lập kèm thời gian và chú thích
+
+- Chủ máy xác nhận trình xem mở từ hội thoại rồi lướt mới có thông tin gửi; trình xem từ thư viện không cung cấp cùng metadata. Ưu tiên đường hội thoại, không tiếp tục lấy bộ đếm ảnh làm nhãn thời gian. viewer_info đợi có người gửi và giờ trước khi Lưu.
+- Đã lấy thực tế liên tiếp 3 tệp độc lập, đều có giờ/người gửi/chú thích. Một ảnh có ngày đầy đủ từ nguồn, hai ảnh chỉ có nhãn thứ nên giữ day rỗng cùng subtitle nguyên văn. Không áp ngày của ảnh đầu lên ảnh sau. Ba tệp đã đối chiếu SHA-256; thử lại cùng key tạo 0 bản ghi mới. Các mốc quét cũ không đổi.
+- UI mới Quét từ Android → Lấy ảnh + thời gian + chú thích: đọc điểm bắt đầu, chọn tin, lấy lượt 1/3/10 ảnh. Giữ key và nguồn khi thử lại, có danh sách lượt dở sau khởi động lại. Mỗi lượt lưu xong toàn bộ trước khi dừng. Đây là lượt thử có giới hạn, chưa có vòng tự nối mọi đoạn lịch sử hoặc tạm dừng giữa từng ảnh.
+- Ảnh thiếu chú thích vẫn được lưu với text_link_state=awaiting-text. images.message giữ metadata gốc để ghép tin chữ về sau; giao diện chi tiết hiện nhãn Zalo, ngày còn thiếu và trạng thái chờ chữ. Chưa có lượt lấy tin chữ riêng hoặc bộ ghép thời gian tự động.
+- 39 unittest đạt, JavaScript syntax và Edge smoke đạt; kiểm thử gồm ảnh không chú thích, không kế thừa nhầm ngày, ảnh cùng byte ở các trang khác nhau, mất USB sau Lưu/sau chuyển trang, bộ đếm không phải giờ gửi, retry giữ key. Rút cáp thật và quét toàn bộ vẫn chưa đạt kiểm chứng.
+- Menu ảnh có mục Xem tin nhắn gốc. Đã xác minh đường về nhóm trên một ảnh; phép thử với ảnh khác chưa xác minh được hội thoại sau chuyển nên dừng, chưa dùng để tự điền ngày.
 
 ## Nhật ký Windows · 17/12/2026
 

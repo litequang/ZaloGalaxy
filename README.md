@@ -2,7 +2,11 @@
 
 Ứng dụng tra cứu cục bộ cho một nhóm sản xuất. Chọn ngày để xem lưới ảnh, gõ từ khóa không dấu hoặc mở đoạn hội thoại quanh ảnh. Có thể dùng kho khi đã rút cáp.
 
-**Bản thử nghiệm trên Windows.** Trình quét đã lấy được tệp ảnh bằng giao diện Zalo thật: mở ảnh, yêu cầu HD nếu có, bấm Lưu rồi đọc đúng tệp mới qua ADB. Không gọi tệp này là ảnh gốc của người gửi khi chưa có căn cứ. Ảnh chụp chỉ dùng làm mốc và đối chiếu nguồn; nút quét không dùng ảnh chụp thay tệp thiết kế. Chưa đủ điều kiện quét cả năm: album nhiều ảnh và một số màn hình bị cắt mép vẫn cần kiểm chứng.
+**Bản thử nghiệm trên Windows.** Trình quét đã lấy được tệp ảnh bằng giao diện Zalo thật: mở ảnh, yêu cầu HD nếu có, bấm Lưu rồi đọc đúng tệp mới qua ADB. Không gọi tệp này là ảnh gốc của người gửi khi chưa có căn cứ. Ảnh chụp chỉ dùng làm mốc và đối chiếu nguồn; nút quét không dùng ảnh chụp thay tệp thiết kế. Chưa đủ điều kiện quét cả năm: còn cần nối các đoạn lịch sử, kiểm chứng phục hồi thực tế và ngày đầy đủ.
+
+**Lấy ảnh trước, ghép tin chữ sau:** mở đúng hội thoại trên điện thoại, vào **Quét từ Android → Lấy ảnh + thời gian + chú thích → Đọc điểm bắt đầu**, chọn tin ảnh rồi lấy lượt 1/3/10 ảnh. Ứng dụng mở từ hội thoại và lướt về ảnh cũ, lưu riêng từng tệp cùng giờ, người gửi và chú thích nếu có; không cần đếm album. Ảnh không có chữ vẫn được lưu để ghép tin rời sau. Nhãn thời gian Zalo được giữ nguyên và hiện trong chi tiết; nếu chỉ có thứ trong tuần thì ngày đầy đủ để trống. Khi lỗi, bấm lại cùng lượt hoặc đọc danh sách lượt dở để tiếp tục. Không thay đổi mốc quét màn hình cũ.
+
+Đã thử trên điện thoại thật 3 tệp liên tiếp, giữ giờ và chú thích; thử lại cùng lượt không tạo thêm bản ghi. Hiện mỗi lượt có giới hạn và chờ lưu xong trước khi dừng. Chưa có nút quét hết cả năm hoặc chức năng lấy riêng/ghép tự động tin chữ rời.
 
 Đã thử thành công một mẫu 2 ảnh: lấy đủ hai tệp, giữ thứ tự, ngày giờ và tin nhắn liên quan. Với tin nhiều ảnh, mở **Quét từ Android → Thử lấy một tin nhiều ảnh → Đọc tin ảnh đang thấy**, chọn tin và xác nhận số ảnh rồi lấy. Ứng dụng đọc chỉ số trang thật qua sự kiện Android; số trang của cả thư viện không phải số ảnh trong album. Mẫu đang lấy dở có thể tiếp tục cùng lượt, không thay đổi mốc quét lịch sử. Nếu nhập sai số lượng khi chưa ghi lệnh, có thể sửa số ảnh và thử lại cùng mẫu; tệp đã lấy được giữ.
 
