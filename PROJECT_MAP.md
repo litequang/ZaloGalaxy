@@ -73,6 +73,7 @@ Sau từng thay đổi cập nhật trạng thái, tệp phụ trách, lỗi cò
 - ADB còn kết nối nhưng Zalo không ở màn hình trước trong lần kiểm tra mới nhất. Đang chờ chủ máy mở lại đúng hội thoại để đo cuộn và thử 3 màn hình; vẫn chưa sẵn sàng quét toàn bộ lịch sử. Tự xác định số ảnh album và thử rút cáp thực tế vẫn còn mở.
 - Kiểm tra thay đổi cuộn: 33 unittest, kiểm tra cú pháp JavaScript và Edge browser smoke đều đạt.
 - Chủ máy chọn hướng nhập mới: lấy ảnh từ thư viện của đúng nhóm, giữ ngày/giờ/người gửi/chú thích của từng ảnh; lấy tin chữ riêng và đề xuất ghép tin trước/sau gần nhất theo thời gian. Không bắt buộc xác minh số ảnh album trước khi lưu từng ảnh. Giữ nguồn riêng và nhóm ghép ở dạng nháp; không suy ra tin rời chắc chắn thuộc một ảnh. Cần thử lượt thư viện nhỏ trước khi mở rộng; chưa có lượt thư viện hàng loạt đã kiểm chứng.
+- Khảo sát đường thư viện: từ hội thoại đã xác minh, chọn nút tùy chọn có nhãn ngữ nghĩa trong actionbar_trailing_container, xác minh lại tên nhóm ở bảng tùy chọn rồi chọn cel_option_media_stored. Màn hình Ảnh, file, link có media_store_container, bộ lọc stored_media_search_by_sender/stored_media_search_by_time và các hàng photo_tab_item. Mỗi hàng chỉ là một node FrameLayout không có bounds từng ảnh; chạm tâm hàng đầu không mở trình xem, chưa có đường tự chọn ô ảnh đã xác minh. Đã nhờ chủ máy mở một ảnh trong thư viện để thử chuyển/lưu liên tiếp. Cuộc gọi Zalo xuất hiện trước khi thử; bộ chặn dừng, chưa có tệp hay mốc mới. Không suy tổng ItemCount của pager thành toàn bộ lịch sử.
 
 ## Nhật ký Windows · 17/12/2026
 
