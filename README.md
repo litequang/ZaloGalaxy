@@ -4,6 +4,8 @@
 
 **Bản thử nghiệm trên Windows.** Trình quét đã lấy được tệp ảnh bằng giao diện Zalo thật: mở ảnh, yêu cầu HD nếu có, bấm Lưu rồi đọc đúng tệp mới qua ADB. Không gọi tệp này là ảnh gốc của người gửi khi chưa có căn cứ. Ảnh chụp chỉ dùng làm mốc và đối chiếu nguồn; nút quét không dùng ảnh chụp thay tệp thiết kế. Chưa đủ điều kiện quét cả năm: album nhiều ảnh và một số màn hình bị cắt mép vẫn cần kiểm chứng.
 
+Đã thử thành công một mẫu 2 ảnh: lấy đủ hai tệp, giữ thứ tự, ngày giờ và tin nhắn liên quan. Với tin nhiều ảnh, mở **Quét từ Android → Thử lấy một tin nhiều ảnh → Đọc tin ảnh đang thấy**, chọn tin và xác nhận số ảnh rồi lấy. Ứng dụng đọc chỉ số trang thật qua sự kiện Android; số trang của cả thư viện không phải số ảnh trong album. Mẫu đang lấy dở có thể tiếp tục cùng lượt, không thay đổi mốc quét lịch sử. Nếu nhập sai số lượng khi chưa ghi lệnh, có thể sửa số ảnh và thử lại cùng mẫu; tệp đã lấy được giữ.
+
 [Bản đồ dự án](PROJECT_MAP.md) · [Giao việc cho Codex PC](docs/CODEX_PC.md) · [Quy ước cho AI](AGENTS.md)
 
 ## Chạy trên Windows
@@ -24,7 +26,7 @@
 
 Nếu thiết bị không đọc được qua /dev/tty, trình quét dùng tệp XML tạm tên ngẫu nhiên zg-… trong /data/local/tmp của ADB rồi xóa đúng tệp vừa tạo. Khi mất cáp đột ngột tệp tạm này có thể còn trên thiết bị.
 
-Mốc đo theo màn hình, không phải số lệnh. Tin trước/sau ảnh được giữ riêng ở **Tin nhắn liên quan** và nguồn hội thoại; chú thích lấy từ trình xem ảnh. Ghép lệnh vẫn cần đối chiếu. Bản quét cũ có thể còn ảnh xem trước; bản quét mới dừng nếu không lấy được tệp thật. Album chưa xác minh sẽ dừng để tránh coi một ảnh là toàn bộ album. Bộ lọc ngày không hiện mục chưa rõ ngày; thứ trong tuần không được tự đổi thành ngày. Chưa hỗ trợ tự nhảy đến ngày trong Zalo.
+Mốc đo theo màn hình, không phải số lệnh. Tin trước/sau ảnh được giữ riêng ở **Tin nhắn liên quan** và nguồn hội thoại; chú thích lấy từ trình xem ảnh. Ghép lệnh vẫn cần đối chiếu. Bản quét cũ có thể còn ảnh xem trước; bản quét mới dừng nếu không lấy được tệp thật. Quét lịch sử kiểm tra ảnh kề: gặp nhiều ảnh cùng người gửi và nhãn thời gian thì yêu cầu thử tin nhiều ảnh, tránh lấy một ảnh rồi coi là đủ. Việc gom album vẫn là bản nháp dựa trên số lượng chủ máy xác nhận và ranh giới thời gian; chưa có ID album gốc từ Zalo. Bộ lọc ngày không hiện mục chưa rõ ngày; thứ trong tuần không được tự đổi thành ngày. Chưa hỗ trợ tự nhảy đến ngày trong Zalo.
 
 ## Lưu trữ
 

@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import shlex
+import subprocess
 import time
 from datetime import date, datetime, timedelta
 from io import BytesIO
@@ -108,19 +109,28 @@ def restore(phone,title,run,last):
     phone.inspect(title)
 
 
-def collect(phone, title, source, key, scope=None):
+def collect(phone, title, source, key, scope=None, opened=False, stay=False, expected=None, verify_cardinality=False):
+    """opened requires independently verified viewer metadata; stay keeps it open for an album."""
     state = journal(key)
-    if state and state.get("result"):
+    if state and state.get("result") and (not verify_cardinality or state.get("cardinality_verified")):
         if not ar.media_path(state["result"]["image"]["name"]).is_file():
             raise ValueError("Tệp đã lấy bị thiếu trên máy. Khôi phục bản sao lưu trước khi quét tiếp.")
         # A prior interrupted operation may have left the viewer open.
         nodes = ui(phone)
+        if opened:
+            if expected is None or state.get("info")!=expected or metadata(nodes,source,phone) != expected:
+                raise ValueError("Ảnh đang mở không khớp lần lấy tệp đã xác minh.")
+            if not stay:
+                tap(phone,resource(nodes,"home"))
+                phone.inspect(title)
+            return state["result"]
         if resource(nodes,"photo_origin_view",False) is not None:
             tap(phone,resource(nodes,"home"))
         phone.inspect(title)
         return state["result"]
     nodes = ui(phone)
-    if resource(nodes,"photo_origin_view",False) is not None and not state:
+    if resource(nodes,"photo_origin_view",False) is not None and not state and not (
+            opened and expected is not None and metadata(nodes,source,phone) == expected):
         raise ValueError("Chưa xác minh ảnh đang mở thuộc bước này. Quay lại nhóm để quét tiếp.")
     if resource(nodes,"photo_origin_view",False) is None:
         visible, _, _ = phone.inspect(title)
@@ -133,6 +143,8 @@ def collect(phone, title, source, key, scope=None):
     resource(nodes,"photo_origin_view")
     resource(nodes,"menu_photo_download")
     info = metadata(nodes,source,phone)
+    if expected is not None and info != expected:
+        raise ValueError("Thông tin ảnh không khớp trang album đã đối chiếu.")
     # The viewer must describe the same caption as the accessible source bubble.
     match = IMAGE_LABEL.search(source["text"])
     remaining = source["text"][match.end():].splitlines() if match else []
@@ -142,6 +154,15 @@ def collect(phone, title, source, key, scope=None):
         raise ValueError("Chú thích trình xem không khớp ảnh nguồn. Dừng để tránh ghép nhầm.")
     if state and state.get("info") != info:
         raise ValueError("Trình xem đã đổi ảnh so với lần lưu trước. Không tải thêm.")
+    if verify_cardinality and (not state or not state.get("cardinality_verified")):
+        if not verify_single(phone,source,info):
+            tap(phone,resource(ui(phone),"home"))
+            phone.inspect(title)
+            raise ValueError("Có nhiều ảnh cùng thời điểm gửi. Dùng Thử lấy một tin nhiều ảnh để xác nhận số lượng; không lấy một ảnh rồi coi là đủ.")
+        nodes=ui(phone)
+        if state:
+            state["cardinality_verified"]=True
+            journal(key,state)
     if not state:
         hd = resource(nodes,"view_hd_image",False)
         if hd is not None:
@@ -152,6 +173,7 @@ def collect(phone, title, source, key, scope=None):
                 raise ValueError("Ảnh vừa đổi khi yêu cầu HD. Dừng trước khi lưu.")
         epoch = int(phone.call("shell","date","+%s").strip())
         state = dict(info=info,epoch=epoch,before=media_ids(phone,epoch),scope=scope,source=source,
+                     cardinality_verified=verify_cardinality,
                      quality="hd-requested" if hd is not None else "zalo-available")
         # Persist intent before the phone save. Retrying recovers this exact save.
         journal(key,state)
@@ -188,6 +210,167 @@ def collect(phone, title, source, key, scope=None):
     result = dict(**info,image=saved)
     state["result"] = result
     journal(key,state)
-    tap(phone,resource(nodes,"home"))
-    phone.inspect(title)
+    if not stay:
+        tap(phone,resource(nodes,"home"))
+        phone.inspect(title)
     return result
+
+
+def pager_events(raw):
+    """Only numeric pager positions; never return event text or customer labels."""
+    result = []
+    for line in raw.decode(errors="replace").splitlines():
+        if "TYPE_VIEW_SCROLLED" not in line or "ClassName: androidx.viewpager.widget.ViewPager;" not in line:
+            continue
+        values = {}
+        for name in ("ItemCount","FromIndex","ToIndex"):
+            match = re.search(r"\b"+name+r": (-?\d+)(?:;|\])",line)
+            if match:
+                values[name] = int(match[1])
+        if (len(values)==3 and values["ItemCount"]>0 and
+                0<=values["FromIndex"]==values["ToIndex"]<values["ItemCount"]):
+            result.append(dict(index=values["ToIndex"],total=values["ItemCount"]))
+    return result
+
+
+def move_viewer(phone, direction):
+    """Observe Android's page index, including adjacent byte-identical photos."""
+    if direction not in (-1,1):
+        raise ValueError("Hướng chuyển ảnh không hợp lệ.")
+    nodes = ui(phone)
+    resource(nodes,"photo_origin_view")
+    box = android.BOUNDS.fullmatch(resource(nodes,"media_view_pager").get("bounds",""))
+    if not box:
+        raise ValueError("Không xác định được vùng chuyển ảnh.")
+    x,y,r,b = map(int,box.groups())
+    def focus():
+        raw = phone.call("shell","dumpsys","window").decode(errors="replace")
+        return next((line for line in raw.splitlines() if "mCurrentFocus=" in line),"")
+    before = focus()
+    proc = subprocess.Popen([phone.adb,"-s",phone.serial,"shell","timeout","8","uiautomator","events"],
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        time.sleep(2)
+        if not before or focus()!=before:
+            raise ValueError("Màn hình vừa đổi trước khi chuyển ảnh. Dừng và giữ nhật ký.")
+        left,right = x+(r-x)//4,x+3*(r-x)//4
+        phone.call("shell","input","swipe",str(right if direction==1 else left),str((y+b)//2),
+                   str(left if direction==1 else right),str((y+b)//2),"650")
+        raw,_ = proc.communicate(timeout=12)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
+    nodes = ui(phone)
+    resource(nodes,"photo_origin_view")
+    events = pager_events(raw)
+    if not events:
+        raise ValueError("Android chưa trả chỉ số trang ảnh. Không suy thứ tự bằng hash ảnh.")
+    first,last = events[0],events[-1]
+    if first["total"]!=last["total"] or last["index"]-first["index"] not in (0,direction):
+        raise ValueError("Chỉ số ảnh thay đổi ngoài một bước. Dừng để đối chiếu album.")
+    if first["index"]==last["index"] and not (
+            direction==-1 and last["index"]==0 or direction==1 and last["index"]==last["total"]-1):
+        raise ValueError("Chưa xác nhận chuyển ảnh. Không ghi lại cùng trang thành ảnh tiếp theo.")
+    return dict(before=first["index"],index=last["index"],total=last["total"])
+
+
+def verify_single(phone,source,info):
+    """Ambiguous same-time neighbors require an explicit multi-image sample."""
+    for direction in (1,-1):
+        step=move_viewer(phone,direction)
+        if step["index"]==step["before"]:
+            continue
+        neighbor=metadata(ui(phone),source,phone)
+        back=move_viewer(phone,-direction)
+        if back["index"]!=step["before"] or back["total"]!=step["total"]:
+            raise ValueError("Chưa quay lại được ảnh nguồn sau đối chiếu số lượng.")
+        if metadata(ui(phone),source,phone)!=info:
+            raise ValueError("Thông tin ảnh nguồn thay đổi khi đối chiếu ảnh kề.")
+        if neighbor["sender"]==info["sender"] and neighbor["subtitle"]==info["subtitle"]:
+            return False
+    return True
+
+
+def collect_confirmed_album(phone,title,source,count,key):
+    """Small operator-confirmed sample, not an inferred album count for bulk scans."""
+    if not 2<=count<=10:
+        raise ValueError("Lượt thử cần số ảnh xác nhận từ 2 đến 10.")
+    state = journal(key) or dict(type="selected-album",source=source,count=count)
+    if state.get("source")!=source or state.get("count")!=count:
+        raise ValueError("Mẫu album đã thay đổi. Giữ nguyên mẫu khi thử lại.")
+    if state.get("result"):
+        return state["result"]
+    nodes = ui(phone)
+    if resource(nodes,"photo_origin_view",False) is not None:
+        if not state.get("info") or metadata(nodes,source,phone)!=state["info"]:
+            raise ValueError("Ảnh đang mở chưa được xác minh cho mẫu này. Quay lại hội thoại để thử.")
+        tap(phone,resource(nodes,"home"))
+    visible,_,_ = phone.inspect(title)
+    found = [n for n in visible if n["text"]==source["text"] and n["kind"]==source["kind"]]
+    if len(found)!=1 or not IMAGE_LABEL.search(found[0]["text"]):
+        raise ValueError("Không xác định được duy nhất tin ảnh mẫu trong đúng nhóm.")
+    x,y,r,b = found[0]["box"]
+    phone.call("shell","input","tap",str((x+r)//2),str((y+b)//2))
+    nodes = ui(phone)
+    info = metadata(nodes,source,phone)
+    if state.get("info") and state["info"]!=info:
+        raise ValueError("Ảnh mẫu không khớp lần thử trước.")
+    state["info"] = info
+    journal(key,state)
+    def same_message(value):
+        return value["sender"]==info["sender"] and value["subtitle"]==info["subtitle"]
+    # The center of a merged bubble may open any tile. Find the beginning
+    # using native pager indices, then verify the operator-confirmed boundary.
+    first_index,total = None,None
+    for _ in range(count):
+        step = move_viewer(phone,-1)
+        total = step["total"]
+        if step["index"]==step["before"]:
+            first_index=step["index"]
+            break
+        prior = metadata(ui(phone),source,phone)
+        if not same_message(prior):
+            back = move_viewer(phone,1)
+            if back["index"]!=step["before"] or back["total"]!=total:
+                raise ValueError("Không trở lại được đầu cặp ảnh đã chọn.")
+            first_index=back["index"]
+            break
+    if first_index is None:
+        raise ValueError("Có thêm ảnh cùng nhãn thời gian trước mẫu. Chưa xác minh được ranh giới album.")
+    if state.get("first_index") not in (None,first_index) or state.get("total") not in (None,total):
+        raise ValueError("Danh sách ảnh đã đổi từ lần thử trước. Giữ tệp đã lấy, chưa ghép vào lệnh.")
+    state.update(first_index=first_index,total=total)
+    journal(key,state)
+    results = []
+    for position in range(count):
+        current = metadata(ui(phone),source,phone)
+        if not same_message(current):
+            if position>0:
+                back=move_viewer(phone,-1)
+                if back["index"]!=first_index+position-1 or back["total"]!=total:
+                    raise ValueError("Chưa quay lại được mẫu sau khi gặp thời điểm gửi khác.")
+            raise ValueError("Chưa đủ số ảnh đã xác nhận trước khi sang thời điểm gửi khác.")
+        result = collect(phone,title,source,key+"/"+str(first_index+position),
+                         opened=True,stay=True,expected=current)
+        result["image"].update(album_position=position+1,album_count=count,
+                               gallery_index=first_index+position,album_count_source="operator-confirmed")
+        results.append(result)
+        step = move_viewer(phone,1)
+        if step["before"]!=first_index+position or step["total"]!=total:
+            raise ValueError("Thứ tự trang ảnh không khớp mẫu đã ghi.")
+        if position<count-1 and step["index"]!=first_index+position+1:
+            raise ValueError("Đã hết ảnh trước khi đủ số lượng được xác nhận.")
+        if position==count-1:
+            if step["index"]!=step["before"]:
+                if same_message(metadata(ui(phone),source,phone)):
+                    raise ValueError("Còn ảnh cùng thời điểm sau mẫu. Chưa thể xác nhận đủ album.")
+                back=move_viewer(phone,-1)
+                if back["index"]!=first_index+position or back["total"]!=total:
+                    raise ValueError("Chưa quay lại được ảnh cuối của mẫu.")
+    state["result"] = dict(items=results,source=source,count=count,first_index=first_index,
+                           count_source="operator-confirmed",grouping="operator-confirmed-time-boundary")
+    journal(key,state)
+    tap(phone,resource(ui(phone),"home"))
+    phone.inspect(title)
+    return state["result"]

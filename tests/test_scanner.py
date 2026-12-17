@@ -74,14 +74,20 @@ class ExportPhone:
             if self.saves and self.disconnect:
                 self.disconnect = False
                 raise ValueError("USB")
-            return b"Row: 0 _id=81" if self.saves else b"No result found."
+            return "\n".join("Row: %d _id=%d"%(i,81+i) for i in range(self.saves)).encode() if self.saves else b"No result found."
         if args[:2] == ("exec-out","content"):
             return self.raw
         raise AssertionError(args)
 
 
 class Scanner(unittest.TestCase):
-    setUp = fixture.Archive.setUp
+    def setUp(self):
+        fixture.Archive.setUp(self)
+        # The base synthetic viewer has one page. Pair cases override this
+        # native-device boundary with their own deterministic pager.
+        pager=patch.object(ze,"move_viewer",return_value=dict(before=0,index=0,total=1))
+        pager.start()
+        self.addCleanup(pager.stop)
     data = fixture.Archive.data
     def test_evidence_retains_before_after_and_tag(self):
         before = node([30,150,510,190],"@Thợ in màu xanh")
@@ -160,6 +166,96 @@ class Scanner(unittest.TestCase):
         self.assertEqual(phone.saves,0)
         self.assertEqual(phone.mode,"viewer")
         self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_native_pager_uses_global_index_and_ignores_recycler_events(self):
+        raw = b"""EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; ItemCount: 45; FromIndex: 12; ToIndex: 12;
+EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.recyclerview.widget.RecyclerView; ItemCount: 47; FromIndex: 10; ToIndex: 18;
+EventType: TYPE_VIEW_SCROLLED; ClassName: androidx.viewpager.widget.ViewPager; ItemCount: 45; FromIndex: 13; ToIndex: 13;"""
+        self.assertEqual(ze.pager_events(raw),[dict(index=12,total=45),dict(index=13,total=45)])
+
+    def test_open_viewer_without_verified_metadata_is_rejected(self):
+        phone=ExportPhone()
+        phone.mode="viewer"
+        with self.assertRaises(ValueError):
+            ze.collect(phone,"Test",phone.source,"no-verification",opened=True,stay=True)
+        self.assertEqual(phone.saves,0)
+
+    def pair_phone(self):
+        class Pair(ExportPhone):
+            page=12
+            def call(self,*args):
+                if self.mode=="chat" and args[:3]==("shell","input","tap"):
+                    self.page=12
+                return super().call(*args)
+            def hierarchy(self):
+                root=ET.fromstring(super().hierarchy())
+                for n in root.iter("node"):
+                    if n.get("resource-id","").endswith("/action_bar_subtitle") and self.page not in (12,13):
+                        n.set("text","08:00 10/12/2025" if self.page<12 else "10:30 12/12/2025")
+                return ET.tostring(root)
+        return Pair()
+
+    def test_pair_preserves_identical_files_as_two_positions_and_import_is_idempotent(self):
+        phone=self.pair_phone()
+        def move(device,direction):
+            before=device.page
+            device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            first=ar.import_selected_album("Test",phone.source,2,"a"*32,phone)
+            second=ar.import_selected_album("Test",phone.source,2,"a"*32,phone)
+        self.assertEqual(first["id"],second["id"])
+        self.assertTrue(second["reused"])
+        self.assertEqual(phone.saves,2)
+        item=self.data()["items"][0]
+        self.assertEqual(len(item["images"]),2)
+        self.assertEqual(item["images"][0]["name"],item["images"][1]["name"])
+        self.assertEqual([im["album_position"] for im in item["images"]],[1,2])
+        self.assertEqual([im["gallery_index"] for im in item["images"]],[12,13])
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_pair_usb_retry_reuses_saved_file_and_keeps_history_checkpoint(self):
+        phone=self.pair_phone()
+        phone.disconnect=True
+        def move(device,direction):
+            before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"USB"):
+                ar.import_selected_album("Test",phone.source,2,"b"*32,phone)
+            self.assertEqual(self.data()["total"],0)
+            ar.import_selected_album("Test",phone.source,2,"b"*32,phone)
+        self.assertEqual(phone.saves,2)
+        self.assertEqual(self.data()["total"],1)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_history_scan_stops_before_saving_only_one_member_of_a_pair(self):
+        phone=self.pair_phone()
+        def move(device,direction):
+            before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"nhiều ảnh"):
+                ar.scan(1,phone,files=True)
+        self.assertEqual(phone.saves,0)
+        self.assertEqual(phone.mode,"chat")
+        self.assertEqual(self.data()["total"],0)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+
+    def test_wrong_pair_count_keeps_files_but_does_not_create_order(self):
+        phone=self.pair_phone()
+        def move(device,direction):
+            before=device.page;device.page+=direction
+            return dict(before=before,index=device.page,total=45)
+        with patch.object(ze,"move_viewer",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"Chưa đủ"):
+                ar.import_selected_album("Test",phone.source,3,"c"*32,phone)
+        self.assertEqual(self.data()["total"],0)
+        self.assertIsNone(self.data()["runs"][0]["last"])
+        with patch.object(ze,"move_viewer",side_effect=move):
+            ar.import_selected_album("Test",phone.source,2,"c"*32,phone)
+        self.assertEqual(phone.saves,2)
+        self.assertEqual(len(self.data()["items"][0]["images"]),2)
 
     def test_call_overlay_blocks_capture_even_with_group_header_behind_it(self):
         root = ET.Element("hierarchy")

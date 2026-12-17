@@ -155,6 +155,57 @@ $('device').onclick = async () => {
   } catch(e) { $('deviceStatus').textContent = e.message; }
   finally { $('device').disabled = running; }
 };
+let albumChoices = [];
+const scanControls = ['go','run','limit','group','closeScan','device','albumInspect','albumSource','albumCount','albumGo'];
+function albumTitle() {
+  return runs.find(r=>String(r.id)===$('run').value)?.title || $('group').value.trim();
+}
+$('albumInspect').onclick = async () => {
+  $('albumInspect').disabled = true;
+  $('albumStatus').textContent = 'Đang đọc tin trong đúng nhóm…';
+  try {
+    const data = await api('album_sources',{title:albumTitle()});
+    albumChoices = data.pending.map(item=>({...item,pending:true}));
+    albumChoices.push(...data.sources.map(source=>({source,key:crypto.randomUUID()})));
+    $('albumSource').replaceChildren();
+    albumChoices.forEach((item,index)=>$('albumSource').add(new Option(
+      (item.pending?'Tiếp tục mẫu lấy dở · ':'')+item.source.text.replace(/\s+/g,' ').slice(0,100),String(index))));
+    $('albumGo').disabled = !albumChoices.length;
+    if (albumChoices[0]?.count) $('albumCount').value = albumChoices[0].count;
+    $('albumStatus').textContent = data.pending.length?'Chọn mẫu đang lấy dở để tiếp tục cùng lượt.':
+      albumChoices.length?'Chọn đúng tin và xác nhận số ảnh trước khi lấy.':'Chưa thấy tin ảnh đọc được.';
+  } catch(e) { $('albumStatus').textContent = e.message; }
+  finally { $('albumInspect').disabled = false; }
+};
+$('albumSource').onchange = () => {
+  const item = albumChoices[Number($('albumSource').value)];
+  if (item?.count) $('albumCount').value = item.count;
+};
+$('albumGo').onclick = async () => {
+  if (running) return;
+  const item = albumChoices[Number($('albumSource').value)];
+  if (!item) return;
+  const count = Number($('albumCount').value);
+  if (!Number.isInteger(count) || count<2 || count>10) {
+    $('albumStatus').textContent = 'Xác nhận số ảnh từ 2 đến 10 cho lượt thử nhỏ.'; return;
+  }
+  running = true;
+  scanControls.forEach(id=>$(id).disabled=true);
+  $('pause').disabled = true;
+  $('albumStatus').textContent = 'Đang đối chiếu và lưu '+count+' ảnh. Giữ nguyên điện thoại; lượt thử hoàn tất cả tin trước khi dừng.';
+  try {
+    const result = await api('album',{title:albumTitle(),source:item.source,count,key:item.key});
+    $('albumStatus').textContent = (result.reused?'Đã có trong kho: ':'Đã lưu ')+result.count+' ảnh trong lệnh #'+result.id+
+      '. Kiểm tra tin liên quan và ngày giờ trước khi xác nhận.';
+    await resetView();
+  } catch(e) {
+    $('albumStatus').textContent = 'Đã dừng. '+e.message+' Giữ mẫu và số ảnh để bấm lại cùng lượt.';
+  } finally {
+    running = false;
+    scanControls.forEach(id=>$(id).disabled=false);
+    refreshRun();
+  }
+};
 $('pause').onclick = () => {
   stopping = true;
   $('detail').textContent = 'Đang chờ lưu xong màn hình hiện tại…';
@@ -165,7 +216,7 @@ $('go').onclick = async () => {
   stopping = false;
   const count = Number($('limit').value);
   const lock = value => {
-    ['go','run','limit','group','closeScan','device'].forEach(id=>$(id).disabled=value);
+    scanControls.forEach(id=>$(id).disabled=value);
     $('pause').disabled=!value;
   };
   lock(true);
@@ -217,7 +268,8 @@ function edit(i=-1) {
   if (evidence.length) $('evidence').append(el('strong','','Tin nhắn liên quan · cần đối chiếu'));
   const labels = {before:'Trước ảnh',after:'Sau ảnh',caption:'Cùng ô ảnh',nearby:'Gần ảnh'};
   evidence.forEach(source => {
-    $('evidence').append(el('p','','Mốc #'+source.frame+(source.uncertain?' · Chưa chắc cách ghép':'')));
+    $('evidence').append(el('p','',(source.frame?'Mốc #'+source.frame:'Tin mẫu đã đối chiếu')+
+      (source.uncertain?' · Cần kiểm tra nội dung liên quan':'')));
     (source.candidates || []).forEach(candidate => {
       const block = el('div');
       block.append(el('small','',labels[candidate.relation]),el('p','',candidate.text));

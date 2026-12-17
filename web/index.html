@@ -18,6 +18,13 @@
 <label>Số màn hình thử<select id="limit"><option>1</option><option>3</option></select></label>
 <button class="primary" id="go">Bắt đầu</button><button id="pause" disabled>Tạm dừng</button><button id="only">Xem phiên này</button></div>
 <div class="row status"><a id="anchor" target="_blank" rel="noreferrer" hidden><img id="checkpoint" alt="Mốc cuối"></a><div><strong id="progress"></strong><p id="detail" role="status"></p></div></div>
+<details id="albumPanel"><summary>Thử lấy một tin nhiều ảnh</summary>
+<p>Mở đúng đoạn hội thoại, chọn tin ảnh và xác nhận số ảnh gửi cùng lúc. Lượt thử giữ thứ tự từng ảnh, tin liên quan và không thay đổi mốc quét lịch sử.</p>
+<div class="row wrap"><button id="albumInspect">Đọc tin ảnh đang thấy</button>
+<label>Tin ảnh<select id="albumSource"><option value="">Chưa đọc tin ảnh</option></select></label>
+<label>Số ảnh đã xác nhận<input id="albumCount" type="number" min="2" max="10" value="2"></label>
+<button id="albumGo" disabled>Lấy tin đã chọn</button></div><p id="albumStatus" role="status"></p>
+</details>
 </section>
 <section class="filters row wrap">
 <div class="row dates"><button id="prev" title="Ngày trước">‹</button>

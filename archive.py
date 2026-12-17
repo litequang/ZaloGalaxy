@@ -255,7 +255,7 @@ def scan(run, phone, files=False):
                 raise ValueError("Album này chưa có đường chọn từng ảnh đã xác minh. Giữ mốc để kiểm tra.")
             key = hashlib.sha256(json.dumps([run,last,ordinal,source["box"],source["text"]],
                                            ensure_ascii=False).encode()).hexdigest()
-            result = zalo_export.collect(phone,title,source,key,scope=[run,last])
+            result = zalo_export.collect(phone,title,source,key,scope=[run,last],verify_cardinality=True)
             prepared[ordinal] = result
         # Returning from every viewer must restore the exact conversation.
         after, after_nodes = phone.capture(title)
@@ -324,6 +324,8 @@ def query(db, params):
         item["evidence"] = [dict(frame=r["frame"], **json.loads(r["payload"]))
                             for r in db.execute("select frame,payload from observations where order_id=? order by id",
                                                 (item["id"],))]
+        if not item["evidence"]:
+            item["evidence"] = item["images"][0].get("evidence",[])
     counts = db.execute("""select count(*) as total,
         coalesce(sum(day=''),0) as missing_day, coalesce(sum(at=''),0) as missing_time
         from orders""").fetchone()
@@ -343,6 +345,74 @@ def query(db, params):
                 stats=dict(counts, **quality),
                 drafts=db.execute("select count(*) from orders where draft=1").fetchone()[0],
                 all=db.execute("select count(*) from orders").fetchone()[0])
+
+
+def import_selected_album(title,source,count,key,phone):
+    """Import one explicit sample without moving any history-scan checkpoint."""
+    import zalo_export
+    if not re.fullmatch(r"[a-f0-9-]{16,80}",key):
+        raise ValueError("Mã lượt thử không hợp lệ.")
+    with connect() as db:
+        locked=db.execute("select title from runs where last is not null limit 1").fetchone()
+        if locked and locked[0]!=title:
+            raise ValueError("Mẫu không thuộc nhóm đã lưu.")
+    journal_key="selected-album/"+key
+    state=zalo_export.journal(journal_key)
+    if state and state.get("source")!=source:
+        raise ValueError("Tin mẫu đã thay đổi so với lượt đang giữ.")
+    if state and state.get("count")!=count and not state.get("order_id"):
+        if state.get("result") or not 2<=count<=10:
+            raise ValueError("Giữ số lượng của mẫu đã hoàn tất trước khi nhập vào kho.")
+        state["count"]=count
+        zalo_export.journal(journal_key,state)
+    if state and state.get("order_id"):
+        if state.get("source")!=source or state.get("count")!=count:
+            raise ValueError("Mẫu đã thay đổi so với lượt đã lưu.")
+        return dict(id=state["order_id"],count=count,reused=True)
+    nodes,w,h=phone.inspect(title) if not state else ([],0,0)
+    if not state:
+        proposals=android.propose(nodes,w,h)
+        proposal=next((g for g in proposals if g.get("source")==source),None)
+        if proposal is None:
+            raise ValueError("Tin ảnh mẫu đã thay đổi. Đọc lại danh sách tin đang thấy.")
+        evidence=dict(candidates=proposal["candidates"],source=source,uncertain=True,
+                      origin="selected-album",count_source="operator-confirmed")
+        zalo_export.journal(journal_key,dict(type="selected-album",title=title,source=source,count=count,evidence=evidence))
+    else:
+        evidence=state.get("evidence",dict(candidates=[],source=source,uncertain=True,origin="selected-album"))
+    result=zalo_export.collect_confirmed_album(phone,title,source,count,journal_key)
+    state=zalo_export.journal(journal_key)
+    state["evidence"]=evidence
+    items=result["items"]
+    images=[item["image"] for item in items]
+    images[0]["evidence"]=[evidence]
+    for image,item in zip(images,items):
+        image["message"]={k:item[k] for k in ("day","at","sender","note","date_source","subtitle")}
+    def common(field):
+        values={item[field] for item in items}
+        return next(iter(values)) if len(values)==1 else ""
+    note=common("note") or "\n".join("Ảnh "+str(i+1)+": "+item["note"]
+                                  for i,item in enumerate(items) if item["note"])
+    with connect() as db:
+        db.execute("begin immediate")
+        current=json.loads(db.execute("select payload from exports where key=?",(journal_key,)).fetchone()[0])
+        if current.get("order_id"):
+            return dict(id=current["order_id"],count=count,reused=True)
+        order=save(db,dict(images=images,day=common("day"),at=common("at"),sender=common("sender"),
+                           note=note,draft=True))
+        state["order_id"]=order
+        db.execute("update exports set payload=? where key=?",(json.dumps(state,ensure_ascii=False),journal_key))
+    return dict(id=order,count=count,reused=False)
+
+
+def pending_albums(title):
+    with connect() as db:
+        result=[]
+        for row in db.execute("select key,payload from exports where key like 'selected-album/%'"):
+            value=json.loads(row["payload"])
+            if value.get("type")=="selected-album" and value.get("title")==title and not value.get("order_id"):
+                result.append(dict(key=row["key"].split("/",1)[1],source=value["source"],count=value["count"]))
+        return result
 
 
 def context(db, frame):

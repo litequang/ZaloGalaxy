@@ -68,6 +68,36 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     finally:
         release.set()
         app.action = original_action
+    # A failed selected-album request keeps the same operation key for retry.
+    import json
+    attempts = []
+    source = dict(box=[30,200,530,450],kind="ViewGroup",rid="",message="",
+                  text="[Hình ảnh]Mẫu giả lập")
+    def album_action(endpoint,payload):
+        if endpoint=="album_sources":
+            return dict(sources=[source],pending=[])
+        if endpoint=="album":
+            attempts.append(json.loads(payload))
+            if len(attempts)==1:
+                raise ValueError("USB synthetic")
+            return dict(id=1000,count=2,reused=False)
+        return original_action(endpoint,payload)
+    app.action = album_action
+    try:
+        page.click("#albumPanel summary")
+        page.click("#albumInspect")
+        page.wait_for_selector("#albumGo:enabled")
+        page.click("#albumGo")
+        page.wait_for_selector("#albumGo:enabled")
+        assert "USB synthetic" in page.inner_text("#albumStatus")
+        page.click("#albumGo")
+        page.wait_for_selector("#albumGo:enabled")
+        assert "2 ảnh" in page.inner_text("#albumStatus")
+        assert attempts[0]["key"]==attempts[1]["key"]
+        assert attempts[0]["source"]==source
+        assert attempts[1]["count"]==2
+    finally:
+        app.action = original_action
     page.click("#closeScan")
     page.click("#all")
     page.click(".card")
