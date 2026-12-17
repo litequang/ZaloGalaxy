@@ -16,6 +16,7 @@ imports/
 *.png
 *.gif
 *.webp
+*.jxl
 *.heic
 *.mp4
 *.zip

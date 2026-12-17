@@ -4,7 +4,7 @@
 
 Ứng dụng tra cứu cục bộ cho một nhóm sản xuất. Chọn ngày để xem lưới ảnh, gõ từ khóa không dấu hoặc mở đoạn hội thoại quanh ảnh. Có thể dùng kho khi đã rút cáp.
 
-**Khảo sát nhập nhanh:** đã xác minh một nhánh cache nhóm có ảnh JPEG XL và chép thử trực tiếp 10 tệp, dừng/nối/chạy lại không chép trùng. Công cụ `bulk_probe.py` giữ dữ liệu thô và tiến độ riêng, chưa nằm trong giao diện app; không lấy ngày sửa file làm ngày gửi. Chưa chép toàn nhánh hoặc xác nhận đủ ảnh HD cả năm. Cách lặp thử và giới hạn ở [báo cáo Bulk Import](docs/BULK_IMPORT_RESEARCH.md).
+**Nhập nhanh từ cache:** đã chép đủ 10.690 tệp/1,49 GB của nhánh nhóm đã xác minh trong khoảng 4 phút 5 giây, kiểm tra hash hai phía đạt. Công cụ `bulk_transfer.py` giữ nguyên tệp, từng nguồn và tiến độ riêng tại `%LOCALAPPDATA%\ZaloGalaxy\bulk\production-cache`, hỗ trợ dừng/nối; chưa nằm trong lưới ảnh app. Chưa có ngày gửi/tin nhắn cho các tệp cache, chưa xác nhận đủ ảnh HD cả năm. Không lấy ngày sửa file làm ngày gửi. Cách chạy lại và giới hạn ở [báo cáo Bulk Import](docs/BULK_IMPORT_RESEARCH.md).
 
 **Bản thử nghiệm trên Windows.** Trình quét đã lấy được tệp ảnh bằng giao diện Zalo thật: mở ảnh, yêu cầu HD nếu có, bấm Lưu rồi đọc đúng tệp mới qua ADB. Không gọi tệp này là ảnh gốc của người gửi khi chưa có căn cứ. Ảnh chụp chỉ dùng làm mốc và đối chiếu nguồn; nút quét không dùng ảnh chụp thay tệp thiết kế. Chưa đủ điều kiện quét cả năm: còn cần nối các đoạn lịch sử, kiểm chứng phục hồi thực tế và ngày đầy đủ.
 

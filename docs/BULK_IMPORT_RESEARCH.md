@@ -1,6 +1,27 @@
 # Khảo sát Bulk Import · Giai đoạn 1 · 17/12/2026
 
-## Bổ sung: thư mục theo nhóm và JPEG XL
+## Chép toàn nhánh theo yêu cầu chủ máy
+
+**Kết quả thực tế:** chép và xác minh đủ **10.690/10.690 nguồn, 1.485.911.454 byte**. Lượt toàn bộ dùng lại 100 nguồn từ phép thử, chép mới 10.590, mất **244,60 giây** gồm hash điện thoại, hash cục bộ, ghi nhật ký bền vững và audit cuối. Tốc độ hữu hiệu tính toàn bộ byte nguồn khoảng 6,07 MB/s; có 100 nguồn dùng lại và cache nóng nên không gọi đây là tốc độ tải Internet hay benchmark lạnh. Lưu 9.836 blob khác nhau/1.362.281.102 byte; giữ đủ từng nguồn dù trùng byte. Audit toàn bộ hash cục bộ đạt, 10.690 trạng thái complete, SQLite quick_check đạt. Kiểm kê lại đúng nhánh sau copy vẫn 10.690 nguồn, không tệp phát sinh/mất/đổi size hoặc mtime.
+
+`bulk_transfer.py` bổ sung đường copy toàn manifest đã xác minh, không đổi bộ quét hoặc kho chính. Lưu tại `%LOCALAPPDATA%\ZaloGalaxy\bulk\production-cache`: `raw/<sha256>.<đuôi>` giữ nguyên byte, `transfer.sqlite` schema 1 ghi từng nguồn và trạng thái, `snapshots` giữ manifest, `progress.json` ghi tiến độ, `audit.json` được ghi khi hoàn tất. Không có dữ liệu này trong Git. Các nguồn trùng byte vẫn có bản ghi riêng, chưa có danh tính tin nhắn hoặc thứ tự album từ cache.
+
+Snapshot nguồn được làm mới chỉ trong đúng thư mục đã có hai bằng chứng đối chiếu UI, khớp thiết bị. Trước copy cần xác minh lại đúng hội thoại. Không dùng wildcard, không đọc nội dung các thư mục nhóm bên cạnh. Mặc định mỗi lô 100 tệp, tự tách thêm để tránh giới hạn dòng lệnh Windows. Luồng `adb exec-out tar` chỉ nhận các đường dẫn đã kiểm tra; không trích xuất đường dẫn tùy ý từ archive. Mỗi tệp ghi `.part`, fsync, hash rồi ghi nhật ký; sau lô so SHA-256 và stat nguồn trước khi đánh dấu hoàn tất. Không giải mã/chuyển định dạng trong đường copy nhanh.
+
+Đã thử thực tế lô 100, tạm dừng rồi nối. Đường thử `shell -T` nhận stdin từng gây sai byte một tệp; hash chặn trước khi hoàn tất. Đã giữ blob và bản ghi lần lỗi riêng, chép lại bằng đường `exec-out` với allowlist trực tiếp rồi đối chiếu đủ 100. Không dùng lại byte sai. Mất luồng giữa tệp được kiểm thử giả lập: tệp hoàn tất được giữ, phần dở chưa tính xong, chạy tiếp chỉ chép nguồn thiếu. Chưa thay thế phép rút cáp vật lý giữa lô trên thiết bị.
+
+Lệnh dưới nối cùng kho, không tải lại các tệp đã xác minh; vẫn đọc hash nguồn để kiểm tra. `--refresh` lập snapshot mới của cùng nhánh, giữ phiên bản cũ. Muốn dừng, tạo tệp `pause.request` trong thư mục đích; xóa đúng cờ này trước khi nối. Không chạy đồng thời worker quét UI.
+
+```powershell
+$zgBulkRoot = Join-Path $env:LOCALAPPDATA 'ZaloGalaxy\bulk\production-cache'
+.\.venv\Scripts\python.exe bulk_transfer.py --manifest (Join-Path $zgBulkRoot 'full-manifest.json') --destination $zgBulkRoot --all
+```
+
+Đây là toàn bộ **tệp đang có trong nhánh cache được xác minh**, chưa chứng minh toàn bộ ảnh hơn một năm, mọi bản HD hoặc ảnh đã hết hạn/chưa tải. `mtime` là mốc hệ thống tệp, không phải ngày gửi. Tất cả mục mới giữ `sent_at=''`, `quality=cache-unverified`; chỉ mục ngày/tin và đối chiếu ảnh vẫn là bước riêng, chưa tự ghép khi chưa đủ bằng chứng.
+
+Kiểm chứng mã: 78 unittest, JavaScript syntax và Edge smoke đạt. Giữ nguyên toàn bộ hàng của 5 bảng kho chính so với bản sao trước nghiên cứu; quick_check kho chính đạt. Bổ sung `.jxl` vào gitignore. Chỉ mã, fixture giả lập và số liệu tổng hợp được đồng bộ GitHub. Kết quả chi tiết ở `first-batch-result.json`, `audit.json`, `final-source-comparison.json`, `final-source-snapshot.json` và `archive-preservation.json` trong kho thô cục bộ.
+
+## Kết quả mẫu trước khi chép toàn nhánh: thư mục theo nhóm và JPEG XL
 
 Sau khi chủ máy chỉ dẫn cách chia thư mục, đã khảo sát **cấu trúc và metadata hệ thống tệp**, không chép hàng loạt nội dung các nhóm. Có nhánh `Android/data/com.zing.zalo/files/zalo/picture/group/group_<mã số>`: thấy 359 thư mục con theo mẫu này. Lượt metadata đầy đủ trước phép thử ảnh trắng đọc được 44.245 tệp; không dùng con số này làm tổng ảnh của nhóm sản xuất. Tên thư mục không chứa tiêu đề nhóm đã cho phép.
 
